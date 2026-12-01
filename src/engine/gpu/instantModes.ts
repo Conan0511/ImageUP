@@ -168,6 +168,7 @@ export function buildGPUParams(
   scale: 1 | 2 | 4,
   strength: number, // 0..1
   tone: EnhancementSettings,
+  detectedNoise = 0, // 0..1 auto-detected grain level
   extraSharpen = 0,
   extraDenoise = 0,
   extraClarity = 0
@@ -182,9 +183,14 @@ export function buildGPUParams(
       tone,
     };
   }
+  // Automatically scale up denoise when real grain is detected so flat skies/skin come out silky clean
+  const adaptiveDenoise = Math.min(
+    1,
+    Math.max(mode.denoise, detectedNoise * 0.95) * strength + extraDenoise / 100
+  );
   return {
     scale,
-    denoise: Math.min(1, mode.denoise * strength + extraDenoise / 100),
+    denoise: adaptiveDenoise,
     unblur: Math.min(1, mode.unblur * strength + extraSharpen / 100),
     clarity: Math.min(1, mode.clarity * strength + extraClarity / 100),
     strength,

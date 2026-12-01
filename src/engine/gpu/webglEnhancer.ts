@@ -3,9 +3,9 @@ import { EnhancementSettings } from '../types';
 export interface GPUEnhanceParams {
   /** 1 = restore at original res, 2 = 2x FSR EASU HD upscale, 4 = 4x two-pass FSR EASU */
   scale: 1 | 2 | 4;
-  /** 0..1 edge-preserving denoise & JPEG de-blocking */
+  /** 0..1 adaptive YCbCr edge-preserving denoise & JPEG de-blocking */
   denoise: number;
-  /** 0..1 Richardson-Lucy optical deconvolution + AMD RCAS halo-free unblur */
+  /** 0..1 edge-gated Richardson-Lucy optical deconvolution + AMD RCAS unblur */
   unblur: number;
   /** 0..1 dual-scale local contrast / Retinex dehaze clarity */
   clarity: number;
@@ -39,18 +39,32 @@ void main() {
 `;
 
 /**
- * Pass 1: Skin- & Edge-Preserving Joint Bilateral Denoise + JPEG De-Blocking.
+ * Pass 1 (Run twice cascaded): True YCbCr Edge-Preserving Chroma + Luma Denoiser.
+ * - Aggressively eliminates colored ISO blotches in Cb/Cr without bleeding across edges.
+ * - Smooths salt-and-pepper grain in Y using a 7x7 / 5x5 bilateral kernel with strong
+ *   edge-stopping so flat skies, water, and skin become silky clean while real edges stay sharp.
  */
 const DENOISE_FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D uTex;
 uniform vec2 uTexelSize;
 uniform float uDenoise;
+uniform int uRadius; // 3 on pass 1 (7x7), 2 on pass 2 (5x5)
 in vec2 vUv;
 out vec4 fragColor;
 
-float luma(vec3 c) {
-  return dot(c, vec3(0.2126, 0.7152, 0.0722));
+vec3 rgbToYcbcr(vec3 c) {
+  float y  =  0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
+  float cb = -0.168736 * c.r - 0.331264 * c.g + 0.5 * c.b;
+  float cr =  0.5 * c.r - 0.418688 * c.g - 0.081312 * c.b;
+  return vec3(y, cb, cr);
+}
+
+vec3 ycbcrToRgb(vec3 ycc) {
+  float r = ycc.x + 1.402 * ycc.z;
+  float g = ycc.x - 0.344136 * ycc.y - 0.714136 * ycc.z;
+  float b = ycc.x + 1.772 * ycc.y;
+  return clamp(vec3(r, g, b), 0.0, 1.0);
 }
 
 void main() {
@@ -60,39 +74,59 @@ void main() {
     return;
   }
 
-  float sigmaR = mix(0.032, 0.155, uDenoise);
-  float invTwoSigmaRSq = 1.0 / (2.0 * sigmaR * sigmaR);
-  float sigmaS = 1.65;
-  float invTwoSigmaSSq = 1.0 / (2.0 * sigmaS * sigmaS);
+  vec3 cYcc = rgbToYcbcr(center.rgb);
 
-  vec3 sum = center.rgb;
-  float wSum = 1.0;
+  // Adaptive range sigmas: wide enough to collapse ISO grain, sharp cutoff at real edges
+  float sigmaY = mix(0.045, 0.175, uDenoise);
+  float sigmaC = sigmaY * 2.2;
+  float invTwoSigYSq = 1.0 / (2.0 * sigmaY * sigmaY);
+  float invTwoSigCSq = 1.0 / (2.0 * sigmaC * sigmaC);
+  float sigmaS = float(uRadius) * 0.85;
+  float invTwoSigSSq = 1.0 / (2.0 * sigmaS * sigmaS);
 
-  for (int dy = -2; dy <= 2; dy++) {
-    for (int dx = -2; dx <= 2; dx++) {
-      if (dx == 0 && dy == 0) continue;
+  float ySum = cYcc.x;
+  float yWSum = 1.0;
+  vec2 cSum = cYcc.yz;
+  float cWSum = 1.0;
+
+  for (int dy = -3; dy <= 3; dy++) {
+    if (abs(dy) > uRadius) continue;
+    for (int dx = -3; dx <= 3; dx++) {
+      if (abs(dx) > uRadius || (dx == 0 && dy == 0)) continue;
+
       vec2 offset = vec2(float(dx), float(dy)) * uTexelSize;
-      vec3 sampleRgb = texture(uTex, vUv + offset).rgb;
-      vec3 diff = sampleRgb - center.rgb;
-      float dLum = luma(sampleRgb) - luma(center.rgb);
-      float colorDistSq = dot(diff, diff) * 0.55 + dLum * dLum * 1.4;
-      float spatialDistSq = float(dx * dx + dy * dy);
+      vec3 sYcc = rgbToYcbcr(texture(uTex, vUv + offset).rgb);
 
-      float w = exp(-colorDistSq * invTwoSigmaRSq - spatialDistSq * invTwoSigmaSSq);
-      sum += sampleRgb * w;
-      wSum += w;
+      float dY = sYcc.x - cYcc.x;
+      vec2 dC = sYcc.yz - cYcc.yz;
+      float dS2 = float(dx * dx + dy * dy);
+      float wSpatial = exp(-dS2 * invTwoSigSSq);
+
+      // Luma weight stops sharply at real edges
+      float wY = wSpatial * exp(-(dY * dY) * invTwoSigYSq - dot(dC, dC) * (invTwoSigCSq * 0.5));
+      ySum += sYcc.x * wY;
+      yWSum += wY;
+
+      // Chroma weight cleans color noise even more smoothly while still respecting luminance borders
+      float wC = wSpatial * exp(-(dY * dY) * (invTwoSigYSq * 0.65) - dot(dC, dC) * invTwoSigCSq);
+      cSum += sYcc.yz * wC;
+      cWSum += wC;
     }
   }
 
-  vec3 denoised = sum / wSum;
-  fragColor = vec4(mix(center.rgb, denoised, uDenoise * 0.88), center.a);
+  vec3 cleanYcc = vec3(ySum / yWSum, cSum / cWSum);
+  vec3 cleanRgb = ycbcrToRgb(cleanYcc);
+
+  // Apply full denoised output whenever denoise >= 0.25 (eliminates residual grain!)
+  float blendAmt = smoothstep(0.0, 0.25, uDenoise);
+  fragColor = vec4(mix(center.rgb, cleanRgb, blendAmt), center.a);
 }
 `;
 
 /**
- * Pass 2: Damped Richardson-Lucy Optical Deconvolution (Unblur).
- * Mathematically inverts soft Gaussian/defocus lens blur while clamping against
- * local contrast range so noise and edge ringing are suppressed.
+ * Pass 2: Sobel Structure-Gated Richardson-Lucy Optical Deconvolution (Unblur).
+ * Only sharpens coherent structural edges (high Sobel gradient) and leaves
+ * smooth denoised areas (skies, skin, shadows) 100% grain-free.
  */
 const RL_DECONVOLVE_FRAG = `#version 300 es
 precision highp float;
@@ -102,6 +136,10 @@ uniform vec2 uTexelSize;
 uniform float uAmount;
 in vec2 vUv;
 out vec4 fragColor;
+
+float luma(vec3 c) {
+  return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
 
 vec3 blur3x3(sampler2D tex, vec2 uv, vec2 ts) {
   vec3 c  = texture(tex, uv).rgb * 0.25;
@@ -116,6 +154,21 @@ vec3 blur3x3(sampler2D tex, vec2 uv, vec2 ts) {
   return c + n + s + w + e + nw + ne + sw + se;
 }
 
+float sobelMagnitude(sampler2D tex, vec2 uv, vec2 ts) {
+  float nw = luma(texture(tex, uv + vec2(-ts.x, -ts.y)).rgb);
+  float n  = luma(texture(tex, uv + vec2( 0.0,  -ts.y)).rgb);
+  float ne = luma(texture(tex, uv + vec2( ts.x, -ts.y)).rgb);
+  float w  = luma(texture(tex, uv + vec2(-ts.x,  0.0)).rgb);
+  float e  = luma(texture(tex, uv + vec2( ts.x,  0.0)).rgb);
+  float sw = luma(texture(tex, uv + vec2(-ts.x,  ts.y)).rgb);
+  float s  = luma(texture(tex, uv + vec2( 0.0,   ts.y)).rgb);
+  float se = luma(texture(tex, uv + vec2( ts.x,  ts.y)).rgb);
+
+  float gx = (ne + 2.0 * e + se) - (nw + 2.0 * w + sw);
+  float gy = (sw + 2.0 * s + se) - (nw + 2.0 * n + ne);
+  return length(vec2(gx, gy)) * 0.25;
+}
+
 void main() {
   vec4 est = texture(uEstimate, vUv);
   if (uAmount <= 0.05) {
@@ -123,7 +176,14 @@ void main() {
     return;
   }
 
-  // Compute observed / (PSF * est) ratio across 5-tap cross and back-project
+  // Strictly gate optical unblur to coherent edges (never amplify flat-area noise)
+  float edge = sobelMagnitude(uEstimate, vUv, uTexelSize);
+  float edgeGate = smoothstep(0.045, 0.14, edge);
+  if (edgeGate <= 0.001) {
+    fragColor = est;
+    return;
+  }
+
   vec2 offsets[5] = vec2[](
     vec2( 0.0,  0.0),
     vec2( 0.0, -1.0),
@@ -138,19 +198,12 @@ void main() {
     vec2 p = vUv + offsets[i] * uTexelSize;
     vec3 obs = texture(uObserved, p).rgb + vec3(0.02);
     vec3 blurredEst = blur3x3(uEstimate, p, uTexelSize) + vec3(0.02);
-    vec3 ratio = clamp(obs / blurredEst, vec3(0.68), vec3(1.42));
+    vec3 ratio = clamp(obs / blurredEst, vec3(0.72), vec3(1.38));
     corr += ratio * weights[i];
   }
 
   vec3 updated = clamp(est.rgb * corr, 0.0, 1.0);
-
-  // Subtle noise gate: attenuate deconvolution in nearly flat regions
-  vec3 localBlur = blur3x3(uEstimate, vUv, uTexelSize);
-  float detailEnergy = length(est.rgb - localBlur);
-  float gate = smoothstep(0.008, 0.045, detailEnergy);
-
-  vec3 finalRgb = mix(est.rgb, updated, uAmount * 0.65 * gate);
-  fragColor = vec4(finalRgb, est.a);
+  fragColor = vec4(mix(est.rgb, updated, uAmount * 0.65 * edgeGate), est.a);
 }
 `;
 
@@ -263,8 +316,7 @@ void main() {
 `;
 
 /**
- * Pass 4: AMD FidelityFX RCAS (Halo-Free Sharpening) + Dual-Scale Local Contrast
- * (Retinex-inspired micro-clarity & dehaze) + Natural Tone & White Balance Grading.
+ * Pass 4: Edge-Protected AMD RCAS + Wide Retinex Local Contrast + Natural Tone & White Balance.
  */
 const RCAS_AND_TONE_FRAG = `#version 300 es
 precision highp float;
@@ -308,18 +360,32 @@ vec3 sampleRingBlur(vec2 uv, vec2 r) {
     texture(uTex, uv + vec2( r.x,  r.y)).rgb * 0.075;
 }
 
-vec3 applyRCAS(vec3 center, vec2 uv, vec2 ts, float amount) {
+float sobelEdge(vec2 uv, vec2 ts) {
+  float nw = getLuma(texture(uTex, uv + vec2(-ts.x, -ts.y)).rgb);
+  float n  = getLuma(texture(uTex, uv + vec2( 0.0,  -ts.y)).rgb);
+  float ne = getLuma(texture(uTex, uv + vec2( ts.x, -ts.y)).rgb);
+  float w  = getLuma(texture(uTex, uv + vec2(-ts.x,  0.0)).rgb);
+  float e  = getLuma(texture(uTex, uv + vec2( ts.x,  0.0)).rgb);
+  float sw = getLuma(texture(uTex, uv + vec2(-ts.x,  ts.y)).rgb);
+  float s  = getLuma(texture(uTex, uv + vec2( 0.0,   ts.y)).rgb);
+  float se = getLuma(texture(uTex, uv + vec2( ts.x,  ts.y)).rgb);
+  float gx = (ne + 2.0 * e + se) - (nw + 2.0 * w + sw);
+  float gy = (sw + 2.0 * s + se) - (nw + 2.0 * n + ne);
+  return length(vec2(gx, gy)) * 0.25;
+}
+
+vec3 applyEdgeGatedRCAS(vec3 center, vec2 uv, vec2 ts, float amount) {
   if (amount <= 0.005) return center;
+
+  // Protect flat/smooth surfaces completely from grain amplification
+  float edge = sobelEdge(uv, ts * 1.5);
+  float edgeMask = smoothstep(0.035, 0.13, edge);
+  if (edgeMask <= 0.001) return center;
 
   vec3 n = texture(uTex, uv + vec2( 0.0, -ts.y)).rgb;
   vec3 s = texture(uTex, uv + vec2( 0.0,  ts.y)).rgb;
   vec3 w = texture(uTex, uv + vec2(-ts.x,  0.0)).rgb;
   vec3 e = texture(uTex, uv + vec2( ts.x,  0.0)).rgb;
-
-  float bL = getLuma(n), dL = getLuma(w), eL = getLuma(center), fL = getLuma(e), hL = getLuma(s);
-  float nz = 0.25 * (bL + dL + fL + hL) - eL;
-  float rangeL = max(max(max(bL, dL), max(fL, hL)), eL) - min(min(min(bL, dL), min(fL, hL)), eL);
-  float noiseWeight = clamp(1.0 - abs(nz) / max(rangeL, 1e-4) * 0.5, 0.35, 1.0);
 
   vec3 minRGB = min(min(n, s), min(w, e));
   vec3 maxRGB = max(max(n, s), max(w, e));
@@ -329,7 +395,7 @@ vec3 applyRCAS(vec3 center, vec2 uv, vec2 ts, float amount) {
   vec3 hitMin = minAll / max(4.0 * maxRGB, vec3(1e-4));
   vec3 hitMax = (1.0 - maxAll) / max(4.0 * minRGB - 4.0, vec3(-1e-4));
   vec3 lobeRGB = max(-hitMin, hitMax);
-  float lobe = max(-0.24, min(max(lobeRGB.r, max(lobeRGB.g, lobeRGB.b)), 0.0)) * amount * noiseWeight;
+  float lobe = max(-0.24, min(max(lobeRGB.r, max(lobeRGB.g, lobeRGB.b)), 0.0)) * amount * edgeMask;
 
   float rcpL = 1.0 / (4.0 * lobe + 1.0);
   return clamp((lobe * (n + s + w + e) + center) * rcpL, 0.0, 1.0);
@@ -337,19 +403,17 @@ vec3 applyRCAS(vec3 center, vec2 uv, vec2 ts, float amount) {
 
 void main() {
   vec4 rawSample = texture(uTex, vUv);
-  vec3 rgb = applyRCAS(rawSample.rgb, vUv, uTexelSize, uUnblur);
+  vec3 rgb = applyEdgeGatedRCAS(rawSample.rgb, vUv, uTexelSize, uUnblur);
 
-  // Dual-Scale Local Contrast (Fine 4px micro-detail + Wide 13px Retinex dehaze pop)
+  // Wide Retinex-style local contrast (large radius avoids amplifying micro-grain)
   if (uClarity > 0.005) {
-    vec3 blurFine = sampleRingBlur(vUv, uTexelSize * 4.0);
-    vec3 blurWide = sampleRingBlur(vUv, uTexelSize * 13.0);
-
+    vec3 blurWide = sampleRingBlur(vUv, uTexelSize * 14.0);
     float lum = getLuma(rgb);
-    float fineDelta = lum - getLuma(blurFine);
     float wideDelta = lum - getLuma(blurWide);
+    // Only boost macro structure differences > 0.015 so smooth skies stay spotless
+    float macroGate = smoothstep(0.012, 0.06, abs(wideDelta));
     float midMask = 4.0 * lum * (1.0 - lum);
-    float combined = (fineDelta * 0.55 + wideDelta * 0.45) * uClarity * 0.82 * midMask;
-    rgb = clamp(rgb + vec3(combined), 0.0, 1.0);
+    rgb = clamp(rgb + vec3(wideDelta * uClarity * 0.68 * midMask * macroGate), 0.0, 1.0);
   }
 
   // Exposure + White Balance
@@ -528,27 +592,31 @@ class WebGL2PhotoEngine {
       let curW = srcW;
       let curH = srcH;
 
-      // Pass 1: Edge-Preserving Bilateral Denoise
+      // Pass 1: Two-Pass Cascaded YCbCr Edge-Preserving Denoise (7x7 -> 5x5)
       if (params.denoise > 0.005) {
-        const texDenoise = this.createTexture(curW, curH);
-        const fboDenoise = this.createFBO(texDenoise);
-        textures.push(texDenoise);
-        fbos.push(fboDenoise);
+        const radii = params.denoise > 0.25 ? [3, 2] : [2];
+        for (const radius of radii) {
+          const texDenoise = this.createTexture(curW, curH);
+          const fboDenoise = this.createFBO(texDenoise);
+          textures.push(texDenoise);
+          fbos.push(fboDenoise);
 
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fboDenoise);
-        gl.viewport(0, 0, curW, curH);
-        gl.useProgram(this.progDenoise);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, currentTex);
-        gl.uniform1i(gl.getUniformLocation(this.progDenoise, 'uTex'), 0);
-        gl.uniform2f(gl.getUniformLocation(this.progDenoise, 'uTexelSize'), 1 / curW, 1 / curH);
-        gl.uniform1f(gl.getUniformLocation(this.progDenoise, 'uDenoise'), params.denoise);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, fboDenoise);
+          gl.viewport(0, 0, curW, curH);
+          gl.useProgram(this.progDenoise);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, currentTex);
+          gl.uniform1i(gl.getUniformLocation(this.progDenoise, 'uTex'), 0);
+          gl.uniform2f(gl.getUniformLocation(this.progDenoise, 'uTexelSize'), 1 / curW, 1 / curH);
+          gl.uniform1f(gl.getUniformLocation(this.progDenoise, 'uDenoise'), params.denoise);
+          gl.uniform1i(gl.getUniformLocation(this.progDenoise, 'uRadius'), radius);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-        currentTex = texDenoise;
+          currentTex = texDenoise;
+        }
       }
 
-      // Pass 2: 2-Iteration Damped Richardson-Lucy Optical Deconvolution (Unblur)
+      // Pass 2: 2-Iteration Sobel Edge-Gated Richardson-Lucy Optical Deconvolution
       if (params.unblur > 0.15) {
         const observedTex = currentTex;
         let estimateTex = currentTex;
@@ -601,7 +669,7 @@ class WebGL2PhotoEngine {
         curH = nextH;
       }
 
-      // Pass 4: AMD RCAS Halo-Free Sharpening + Dual-Scale Clarity + Natural Tone
+      // Pass 4: Edge-Gated AMD RCAS + Wide Retinex Local Contrast + Natural Tone
       this.canvas.width = curW;
       this.canvas.height = curH;
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);

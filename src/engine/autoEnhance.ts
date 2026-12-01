@@ -64,9 +64,55 @@ export function analyzeAutoEnhance(imageData: ImageData): AutoEnhanceAnalysis {
     return {
       settings: { ...DEFAULT_SETTINGS },
       insights: ['Image has no visible pixels'],
-      metrics: { meanLuma: 128, dynamicRange: 255, avgSaturation: 0, tempBias: 0 },
+      metrics: {
+        meanLuma: 128,
+        dynamicRange: 255,
+        avgSaturation: 0,
+        tempBias: 0,
+        noiseLevel: 0,
+      },
     };
   }
+
+  // Fast Immerkaer-style high-frequency noise estimator on interior pixels
+  // Separates random pixel grain from true edges by using a 3x3 Laplacian in low-gradient blocks
+  let noiseAccum = 0;
+  let noiseSamples = 0;
+  const stepY = Math.max(2, Math.floor(height / 90));
+  const stepX = Math.max(2, Math.floor(width / 90));
+  const lumaAt = (px: number, py: number) => {
+    const k = (py * width + px) * 4;
+    return 0.2126 * data[k] + 0.7152 * data[k + 1] + 0.0722 * data[k + 2];
+  };
+
+  for (let y = 2; y < height - 2; y += stepY) {
+    for (let x = 2; x < width - 2; x += stepX) {
+      const c = lumaAt(x, y);
+      const l = lumaAt(x - 1, y);
+      const r = lumaAt(x + 1, y);
+      const u = lumaAt(x, y - 1);
+      const d = lumaAt(x, y + 1);
+      const ul = lumaAt(x - 1, y - 1);
+      const ur = lumaAt(x + 1, y - 1);
+      const dl = lumaAt(x - 1, y + 1);
+      const dr = lumaAt(x + 1, y + 1);
+
+      // Skip strong coherent edges so sharp scenery isn't mistaken for noise
+      const sobelX = Math.abs(ur + 2 * r + dr - (ul + 2 * l + dl)) * 0.25;
+      const sobelY = Math.abs(dl + 2 * d + dr - (ul + 2 * u + ur)) * 0.25;
+      if (sobelX + sobelY > 28) continue;
+
+      // Immerkaer 3x3 noise kernel: [1 -2 1; -2 4 -2; 1 -2 1]
+      const lap = Math.abs(4 * c - 2 * (l + r + u + d) + (ul + ur + dl + dr));
+      noiseAccum += lap;
+      noiseSamples++;
+    }
+  }
+
+  // Normalized 0..1 noise estimate (sigma ~= mean(|lap|) * sqrt(pi/2) / 6)
+  const rawSigma =
+    noiseSamples > 15 ? (noiseAccum / noiseSamples) * 0.208 : 0;
+  const noiseLevel = clamp((rawSigma - 0.8) / 8.5, 0, 1);
 
   const findPercentile = (p: number): number => {
     const target = sampleCount * p;
@@ -191,6 +237,7 @@ export function analyzeAutoEnhance(imageData: ImageData): AutoEnhanceAnalysis {
       dynamicRange: Math.round(dynamicRange),
       avgSaturation: Math.round(avgSat * 100),
       tempBias: Math.round(tempBias * 100),
+      noiseLevel: Number(noiseLevel.toFixed(2)),
     },
   };
 }

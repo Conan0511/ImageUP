@@ -64,6 +64,8 @@ export interface AutoEnhanceAnalysis {
     dynamicRange: number;
     avgSaturation: number;
     tempBias: number;
+    /** 0..1 estimated sensor / ISO noise level */
+    noiseLevel: number;
   };
 }
 

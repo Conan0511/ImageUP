@@ -229,7 +229,13 @@ export const App: React.FC = () => {
       const tone = modeDef.buildTone(analysis);
       const effectiveScale: 1 | 2 | 4 =
         Math.max(sourceCanvas.width, sourceCanvas.height) > 2200 ? 1 : upscale;
-      const params = buildGPUParams(modeDef, effectiveScale, 1, tone);
+      const params = buildGPUParams(
+        modeDef,
+        effectiveScale,
+        1,
+        tone,
+        analysis.metrics.noiseLevel
+      );
 
       const [res] = await Promise.all([
         Promise.resolve().then(() => runInstantGPUEnhance(sourceCanvas, params)),
