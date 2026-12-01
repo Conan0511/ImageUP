@@ -1,80 +1,36 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Check,
   Download,
   ImagePlus,
-  Plus,
-  Redo2,
-  RotateCcw,
-  SlidersHorizontal,
+  RotateCw,
+  Settings,
   Sparkles,
-  Trash2,
-  Undo2,
-  Zap,
+  X,
 } from 'lucide-react';
-import { AdjustmentPanel } from './components/AdjustmentPanel';
-import { CompareCanvas, ViewMode } from './components/CompareCanvas';
 import { DropZone } from './components/DropZone';
-import { ExportModal } from './components/ExportModal';
-import { Histogram } from './components/Histogram';
-import { InstantEnhancePanel } from './components/InstantEnhancePanel';
-import { ReminiCloudPanel } from './components/ReminiCloudPanel';
+import { MinimalStage } from './components/MinimalStage';
+import { EnginePreference, SettingsDrawer } from './components/SettingsDrawer';
 import { analyzeAutoEnhance } from './engine/autoEnhance';
 import {
-  CloudEnhanceOutput,
   CloudModelPreset,
   CloudProvider,
   CloudStatus,
   fetchCloudStatus,
+  getSavedProviderKey,
   runCloudReminiEnhance,
 } from './engine/cloud/cloudClient';
+import { getExtensionForFormat } from './engine/exportImage';
 import {
   buildGPUParams,
-  computeHistogramFromCanvas,
   getInstantMode,
-  InstantModeDef,
   InstantModeId,
 } from './engine/gpu/instantModes';
 import { runInstantGPUEnhance } from './engine/gpu/webglEnhancer';
 import { SamplePhoto } from './engine/sampleImages';
-import {
-  AutoEnhanceAnalysis,
-  DEFAULT_SETTINGS,
-  EnhancementSettings,
-  HistogramData,
-} from './engine/types';
+import { ExportFormat } from './engine/types';
 
-type SidebarTab = 'remini' | 'instant' | 'adjust';
-
-interface PhotoItem {
-  id: string;
-  name: string;
-  canvas: HTMLCanvasElement;
-  thumbUrl: string;
-  analysis: AutoEnhanceAnalysis;
-}
-
-interface HistoryEntry {
-  modeId: InstantModeId;
-  scale: 1 | 2 | 4;
-  strength: number;
-  tone: EnhancementSettings;
-}
-
-function createThumbUrl(canvas: HTMLCanvasElement): string {
-  const tw = 96;
-  const th = Math.max(48, Math.min(84, Math.round((tw * canvas.height) / canvas.width)));
-  const t = document.createElement('canvas');
-  t.width = tw;
-  t.height = th;
-  const ctx = t.getContext('2d');
-  if (ctx) {
-    ctx.drawImage(canvas, 0, 0, tw, th);
-    return t.toDataURL('image/jpeg', 0.78);
-  }
-  return '';
-}
-
-function analyzeCanvasFast(canvas: HTMLCanvasElement): AutoEnhanceAnalysis {
+function analyzeCanvasFast(canvas: HTMLCanvasElement) {
   const maxDim = 480;
   const scale = Math.min(1, maxDim / Math.max(canvas.width, canvas.height));
   const w = Math.max(1, Math.round(canvas.width * scale));
@@ -102,475 +58,238 @@ function loadFileToCanvas(file: File): Promise<{ canvas: HTMLCanvasElement; name
         resolve({ canvas, name: file.name });
       } else {
         URL.revokeObjectURL(url);
-        reject(new Error('Canvas context error'));
+        reject(new Error('Canvas context unavailable'));
       }
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error(`Failed to decode ${file.name}`));
+      reject(new Error(`Could not open ${file.name}`));
     };
     img.src = url;
   });
 }
 
 export const App: React.FC = () => {
-  // Batch photo queue
-  const [photos, setPhotos] = useState<PhotoItem[]>([]);
-  const [activePhotoId, setActivePhotoId] = useState<string | null>(null);
+  // Active photo & result
+  const [sourceCanvas, setSourceCanvas] = useState<HTMLCanvasElement | null>(null);
+  const [fileName, setFileName] = useState<string>('photo.jpg');
+  const [enhancedCanvas, setEnhancedCanvas] = useState<HTMLCanvasElement | null>(null);
+  const [resultMeta, setResultMeta] = useState<string | null>(null);
 
-  // Cloud Remini AI (Replicate / fal.ai — CodeFormer, GFPGAN v1.4, Real-ESRGAN)
+  // Enhance execution state
+  const [isEnhancing, setIsEnhancing] = useState(false);
+  const [enhanceStatus, setEnhanceStatus] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [downloaded, setDownloaded] = useState(false);
+  const [isDraggingGlobal, setIsDraggingGlobal] = useState(false);
+
+  // Clean hidden Settings Drawer state
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [cloudStatus, setCloudStatus] = useState<CloudStatus>({
     replicateConfigured: false,
     falConfigured: false,
   });
-  const [cloudProvider, setCloudProvider] = useState<CloudProvider>('replicate');
+  const [keyTick, setKeyTick] = useState(0);
+  const [enginePref, setEnginePref] = useState<EnginePreference>('auto');
+  const [provider, setProvider] = useState<CloudProvider>('replicate');
   const [cloudModel, setCloudModel] = useState<CloudModelPreset>('topaz-pro');
-  const [faceFidelity, setFaceFidelity] = useState<number>(0.75);
-  const [cloudUpscale, setCloudUpscale] = useState<2 | 4>(2);
-  const [faceEnhance, setFaceEnhance] = useState<boolean>(true);
-  const [backgroundEnhance, setBackgroundEnhance] = useState<boolean>(true);
-  const [isCloudRunning, setIsCloudRunning] = useState<boolean>(false);
-  const [cloudElapsedSec, setCloudElapsedSec] = useState<number>(0);
-  const [cloudResult, setCloudResult] = useState<CloudEnhanceOutput | null>(null);
-  const [cloudEnabled, setCloudEnabled] = useState<boolean>(true);
-  const [cloudError, setCloudError] = useState<string | null>(null);
-  const cloudAbortRef = useRef<AbortController | null>(null);
-
-  // Instant WebGL2 GPU Engine (15ms local denoise + AMD FSR + RCAS + natural tone)
-  const [activeModeId, setActiveModeId] = useState<InstantModeId>('citrus-hd');
-  const [gpuScale, setGpuScale] = useState<1 | 2 | 4>(2);
-  const [strength, setStrength] = useState<number>(1);
-  const [toneSettings, setToneSettings] = useState<EnhancementSettings>({
-    ...DEFAULT_SETTINGS,
-  });
-
-  // Live GPU output canvas + histogram
-  const [enhancedCanvas, setEnhancedCanvas] = useState<HTMLCanvasElement | null>(null);
-  const [histogram, setHistogram] = useState<HistogramData | null>(null);
-  const [gpuMs, setGpuMs] = useState<number | null>(null);
-  const [gpuBackend, setGpuBackend] = useState<'webgl2' | 'cpu-fast' | null>(null);
-
-  // Studio UI
-  const [activeTab, setActiveTab] = useState<SidebarTab>('remini');
-  const [viewMode, setViewMode] = useState<ViewMode>('split');
-  const [showExportModal, setShowExportModal] = useState(false);
-  const [isDraggingGlobal, setIsDraggingGlobal] = useState(false);
-  const [isBatchDownloading, setIsBatchDownloading] = useState(false);
-
-  // Undo / Redo history
-  const [history, setHistory] = useState<HistoryEntry[]>([]);
-  const [historyIdx, setHistoryIdx] = useState(-1);
+  const [upscale, setUpscale] = useState<2 | 4>(2);
+  const [fidelity, setFidelity] = useState<number>(0.75);
+  const [localMode, setLocalMode] = useState<InstantModeId>('citrus-hd');
+  const [exportFormat, setExportFormat] = useState<ExportFormat>('image/jpeg');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const addMoreInputRef = useRef<HTMLInputElement | null>(null);
-  const rafRef = useRef<number | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
-  // Query server .env API key status on mount
   useEffect(() => {
     fetchCloudStatus().then((status) => {
       setCloudStatus(status);
       if (!status.replicateConfigured && status.falConfigured) {
-        setCloudProvider('fal');
+        setProvider('fal');
       }
     });
   }, []);
 
-  // Elapsed timer while cloud GPU is running
-  useEffect(() => {
-    if (!isCloudRunning) return;
-    const t0 = performance.now();
-    const id = window.setInterval(() => {
-      setCloudElapsedSec((performance.now() - t0) / 1000);
-    }, 100);
-    return () => window.clearInterval(id);
-  }, [isCloudRunning]);
-
-  const activePhoto = useMemo(
-    () => photos.find((p) => p.id === activePhotoId) ?? photos[0] ?? null,
-    [photos, activePhotoId]
+  const hasCloudKey = Boolean(
+    keyTick >= 0 &&
+      ((provider === 'replicate'
+        ? cloudStatus.replicateConfigured
+        : cloudStatus.falConfigured) ||
+        getSavedProviderKey(provider))
   );
 
-  const pushHistory = useCallback(
-    (entry: HistoryEntry) => {
-      setHistory((prev) => {
-        const sliced = prev.slice(0, historyIdx + 1);
-        const next = [...sliced, entry].slice(-40);
-        setHistoryIdx(next.length - 1);
-        return next;
-      });
-    },
-    [historyIdx]
-  );
+  const willUseCloud =
+    enginePref === 'cloud' || (enginePref === 'auto' && hasCloudKey);
 
-  const activatePhoto = useCallback((photo: PhotoItem) => {
-    cloudAbortRef.current?.abort();
-    cloudAbortRef.current = null;
-    setIsCloudRunning(false);
-    setCloudResult(null);
-    setCloudEnabled(true);
-    setCloudError(null);
-
-    const defaultMode = getInstantMode('citrus-hd');
-    const initialTone = defaultMode.buildTone(photo.analysis);
-    const defaultScale: 1 | 2 | 4 =
-      Math.max(photo.canvas.width, photo.canvas.height) > 2200 ? 1 : 2;
-
-    setActivePhotoId(photo.id);
-    setActiveModeId('citrus-hd');
-    setGpuScale(defaultScale);
-    setStrength(1);
-    setToneSettings(initialTone);
-    setViewMode('split');
-    setHistory([
-      {
-        modeId: 'original',
-        scale: 1,
-        strength: 1,
-        tone: { ...DEFAULT_SETTINGS },
-      },
-      {
-        modeId: 'citrus-hd',
-        scale: defaultScale,
-        strength: 1,
-        tone: initialTone,
-      },
-    ]);
-    setHistoryIdx(1);
+  const openPhoto = useCallback((canvas: HTMLCanvasElement, name: string) => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setSourceCanvas(canvas);
+    setFileName(name);
+    setEnhancedCanvas(null);
+    setResultMeta(null);
+    setIsEnhancing(false);
+    setEnhanceStatus(null);
+    setErrorMsg(null);
+    setDownloaded(false);
   }, []);
 
-  const addCanvases = useCallback(
-    (entries: { canvas: HTMLCanvasElement; name: string }[], replaceExisting = false) => {
-      const items: PhotoItem[] = entries.map((e, i) => ({
-        id: `${Date.now()}-${i}-${Math.random().toString(36).slice(2, 7)}`,
-        name: e.name,
-        canvas: e.canvas,
-        thumbUrl: createThumbUrl(e.canvas),
-        analysis: analyzeCanvasFast(e.canvas),
-      }));
-      if (items.length === 0) return;
-
-      setPhotos((prev) => (replaceExisting ? items : [...prev, ...items]));
-      activatePhoto(items[0]);
-    },
-    [activatePhoto]
-  );
-
-  const handleFilesSelected = useCallback(
-    async (files: File[], append = false) => {
-      const loaded: { canvas: HTMLCanvasElement; name: string }[] = [];
-      for (const f of files) {
-        try {
-          loaded.push(await loadFileToCanvas(f));
-        } catch {
-          // Skip invalid files
-        }
-      }
-      if (loaded.length > 0) {
-        addCanvases(loaded, !append);
+  const handleFileSelected = useCallback(
+    async (file: File) => {
+      try {
+        const { canvas, name } = await loadFileToCanvas(file);
+        openPhoto(canvas, name);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to load image.');
       }
     },
-    [addCanvases]
+    [openPhoto]
   );
 
   const handleSampleSelected = useCallback(
     (sample: SamplePhoto) => {
       const canvas = sample.generate();
-      addCanvases([{ canvas, name: `${sample.id}.jpg` }], true);
+      openPhoto(canvas, `${sample.id}.jpg`);
     },
-    [addCanvases]
+    [openPhoto]
   );
 
-  const handleRemovePhoto = useCallback(
-    (id: string) => {
-      setPhotos((prev) => {
-        const next = prev.filter((p) => p.id !== id);
-        if (id === activePhotoId) {
-          if (next.length > 0) activatePhoto(next[0]);
-          else setActivePhotoId(null);
-        }
-        return next;
-      });
-    },
-    [activePhotoId, activatePhoto]
-  );
-
-  // Paste image from clipboard (Ctrl+V)
+  // Paste photo anywhere with Ctrl+V
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
       if (!items) return;
-      const files: File[] = [];
       for (const item of items) {
         if (item.type.startsWith('image/')) {
           const f = item.getAsFile();
-          if (f) files.push(f);
+          if (f) {
+            e.preventDefault();
+            handleFileSelected(f);
+            return;
+          }
         }
-      }
-      if (files.length > 0) {
-        e.preventDefault();
-        handleFilesSelected(files, photos.length > 0);
       }
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [handleFilesSelected, photos.length]);
+  }, [handleFileSelected]);
 
-  // Run Cloud GPU Remini Restoration (CodeFormer / GFPGAN / Real-ESRGAN)
-  const handleRunCloudRestore = useCallback(
-    async (apiKeyOverride?: string) => {
-      if (!activePhoto || isCloudRunning) return;
-      cloudAbortRef.current?.abort();
-      const controller = new AbortController();
-      cloudAbortRef.current = controller;
+  // THE SINGLE 1-CLICK ENHANCE ACTION (Remini & Citrus style!)
+  const handleOneClickEnhance = useCallback(async () => {
+    if (!sourceCanvas || isEnhancing) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
 
-      setIsCloudRunning(true);
-      setCloudElapsedSec(0);
-      setCloudError(null);
+    setIsEnhancing(true);
+    setErrorMsg(null);
+    setDownloaded(false);
 
+    if (willUseCloud) {
+      if (!hasCloudKey) {
+        setIsEnhancing(false);
+        setSettingsOpen(true);
+        setErrorMsg('Add a Replicate or fal.ai key in Settings to use Cloud Pro AI, or switch to Auto.');
+        return;
+      }
+
+      setEnhanceStatus('Restoring faces & HD clarity…');
       try {
-        const result = await runCloudReminiEnhance({
-          sourceCanvas: activePhoto.canvas,
-          provider: cloudProvider,
+        const res = await runCloudReminiEnhance({
+          sourceCanvas,
+          provider,
           model: cloudModel,
-          fidelity: faceFidelity,
-          upscale: cloudUpscale,
-          faceEnhance,
-          backgroundEnhance,
-          apiKeyOverride,
+          fidelity,
+          upscale,
+          faceEnhance: true,
+          backgroundEnhance: true,
           signal: controller.signal,
         });
-
-        setCloudResult(result);
-        setCloudEnabled(true);
-        // Keep tone clean & neutral when Cloud Remini completes so authentic face output shines
-        setActiveModeId('original');
-        setToneSettings({ ...DEFAULT_SETTINGS });
-        setViewMode('split');
+        setEnhancedCanvas(res.canvas);
+        setResultMeta(
+          `${res.width} × ${res.height} · ${res.modelName.replace(/ \(.*\)/, '')} · ${(res.durationMs / 1000).toFixed(1)}s`
+        );
       } catch (err) {
         if (!(err instanceof DOMException && err.name === 'AbortError')) {
-          setCloudError(
-            err instanceof Error ? err.message : 'Cloud restoration failed.'
-          );
+          setErrorMsg(err instanceof Error ? err.message : 'Cloud enhancement failed.');
         }
       } finally {
-        setIsCloudRunning(false);
-        cloudAbortRef.current = null;
+        setIsEnhancing(false);
+        setEnhanceStatus(null);
+        abortRef.current = null;
       }
-    },
-    [
-      activePhoto,
-      isCloudRunning,
-      cloudProvider,
-      cloudModel,
-      faceFidelity,
-      cloudUpscale,
-      faceEnhance,
-      backgroundEnhance,
-    ]
-  );
-
-  // Real-time WebGL2 GPU pass (~15ms): runs standalone OR layers live tone/color on top of Cloud Remini output!
-  useEffect(() => {
-    if (!activePhoto) {
-      setEnhancedCanvas(null);
-      setHistogram(null);
       return;
     }
 
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-    }
+    // Instant Local WebGL2 GPU Enhance (with a crisp 380ms Remini scan sweep!)
+    setEnhanceStatus('Enhancing photo…');
+    try {
+      const analysis = analyzeCanvasFast(sourceCanvas);
+      const modeDef = getInstantMode(localMode);
+      const tone = modeDef.buildTone(analysis);
+      const effectiveScale: 1 | 2 | 4 =
+        Math.max(sourceCanvas.width, sourceCanvas.height) > 2200 ? 1 : upscale;
+      const params = buildGPUParams(modeDef, effectiveScale, 1, tone);
 
-    rafRef.current = requestAnimationFrame(() => {
-      const usingCloud = cloudEnabled && Boolean(cloudResult);
-      const baseCanvas = usingCloud && cloudResult ? cloudResult.canvas : activePhoto.canvas;
-      const effectiveScale: 1 | 2 | 4 = usingCloud ? 1 : gpuScale;
-      const modeDef = getInstantMode(activeModeId);
+      const [res] = await Promise.all([
+        Promise.resolve().then(() => runInstantGPUEnhance(sourceCanvas, params)),
+        new Promise((r) => setTimeout(r, 380)),
+      ]);
 
-      // Avoid double-sharpening/denoising when Cloud Remini already restored pixels cleanly
-      const gpuParams = buildGPUParams(
-        usingCloud ? getInstantMode('original') : modeDef,
-        effectiveScale,
-        strength,
-        toneSettings,
-        toneSettings.sharpen,
-        toneSettings.denoise,
-        toneSettings.clarity
-      );
+      if (controller.signal.aborted) return;
 
-      const res = runInstantGPUEnhance(baseCanvas, gpuParams);
       setEnhancedCanvas(res.canvas);
-      setGpuMs(res.durationMs);
-      setGpuBackend(res.backend);
-      setHistogram(computeHistogramFromCanvas(res.canvas));
-      rafRef.current = null;
-    });
-
-    return () => {
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current);
-      }
-    };
+      setResultMeta(
+        `${res.width} × ${res.height} HD · ${res.durationMs}ms`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Enhancement failed.');
+    } finally {
+      setIsEnhancing(false);
+      setEnhanceStatus(null);
+      abortRef.current = null;
+    }
   }, [
-    activePhoto,
-    activeModeId,
-    gpuScale,
-    strength,
-    toneSettings,
-    cloudEnabled,
-    cloudResult,
+    sourceCanvas,
+    isEnhancing,
+    willUseCloud,
+    hasCloudKey,
+    provider,
+    cloudModel,
+    fidelity,
+    upscale,
+    localMode,
   ]);
 
-  const handleSelectMode = useCallback(
-    (mode: InstantModeDef) => {
-      if (!activePhoto) return;
-      const nextTone = mode.buildTone(activePhoto.analysis);
-      const nextScale: 1 | 2 | 4 =
-        mode.id === 'original'
-          ? 1
-          : gpuScale === 1 && activeModeId === 'original'
-            ? mode.defaultScale
-            : gpuScale;
-
-      setActiveModeId(mode.id);
-      setGpuScale(nextScale);
-      setStrength(1);
-      setToneSettings(nextTone);
-      pushHistory({
-        modeId: mode.id,
-        scale: nextScale,
-        strength: 1,
-        tone: nextTone,
-      });
-    },
-    [activePhoto, activeModeId, gpuScale, pushHistory]
-  );
-
-  const handleSelectScale = useCallback(
-    (nextScale: 1 | 2 | 4) => {
-      setGpuScale(nextScale);
-      pushHistory({
-        modeId: activeModeId,
-        scale: nextScale,
-        strength,
-        tone: toneSettings,
-      });
-    },
-    [activeModeId, strength, toneSettings, pushHistory]
-  );
-
-  const handleManualToneChange = useCallback(
-    (next: EnhancementSettings, commit = false) => {
-      setToneSettings(next);
-      if (commit) {
-        pushHistory({
-          modeId: activeModeId,
-          scale: gpuScale,
-          strength,
-          tone: next,
-        });
-      }
-    },
-    [activeModeId, gpuScale, strength, pushHistory]
-  );
-
-  const handleReset = useCallback(() => {
-    setCloudResult(null);
-    setCloudEnabled(false);
-    const orig = getInstantMode('original');
-    handleSelectMode(orig);
-  }, [handleSelectMode]);
-
-  const canUndo = historyIdx > 0;
-  const canRedo = historyIdx < history.length - 1;
-
-  const handleUndo = useCallback(() => {
-    if (!canUndo) return;
-    const idx = historyIdx - 1;
-    const entry = history[idx];
-    setHistoryIdx(idx);
-    setActiveModeId(entry.modeId);
-    setGpuScale(entry.scale);
-    setStrength(entry.strength);
-    setToneSettings(entry.tone);
-  }, [canUndo, history, historyIdx]);
-
-  const handleRedo = useCallback(() => {
-    if (!canRedo) return;
-    const idx = historyIdx + 1;
-    const entry = history[idx];
-    setHistoryIdx(idx);
-    setActiveModeId(entry.modeId);
-    setGpuScale(entry.scale);
-    setStrength(entry.strength);
-    setToneSettings(entry.tone);
-  }, [canRedo, history, historyIdx]);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) handleRedo();
-        else handleUndo();
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') {
-        e.preventDefault();
-        handleRedo();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleUndo, handleRedo]);
-
-  const handleBatchDownloadAll = useCallback(async () => {
-    if (photos.length === 0 || isBatchDownloading) return;
-    setIsBatchDownloading(true);
-    try {
-      const modeDef = getInstantMode(activeModeId);
-      for (const item of photos) {
-        const itemTone = modeDef.buildTone(item.analysis);
-        const params = buildGPUParams(modeDef, gpuScale, strength, itemTone);
-        const res = runInstantGPUEnhance(item.canvas, params);
-        const blob = await new Promise<Blob | null>((resolve) =>
-          res.canvas.toBlob(resolve, 'image/jpeg', 0.94)
-        );
-        if (blob) {
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          const base = item.name.replace(/\.[^/.]+$/, '') || 'photo';
-          a.href = url;
-          a.download = `${base}-hd.jpg`;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-        }
-        await new Promise((r) => setTimeout(r, 120));
-      }
-    } finally {
-      setIsBatchDownloading(false);
-    }
-  }, [photos, isBatchDownloading, activeModeId, gpuScale, strength]);
-
-  const activeMode = getInstantMode(activeModeId);
-  const usingCloud = cloudEnabled && Boolean(cloudResult);
-  const activeBadgeLabel =
-    usingCloud && cloudResult
-      ? cloudResult.modelName
-      : activeModeId !== 'original'
-        ? `GPU FSR ${gpuScale}×`
-        : null;
-
-  const exportSummary =
-    usingCloud && cloudResult
-      ? `${cloudResult.modelName} (${cloudResult.provider.toUpperCase()})`
-      : `${activeMode.name} · ${gpuScale}× HD (${gpuBackend === 'webgl2' ? 'WebGL2 GPU' : 'Fast'})`;
+  // 1-Click Direct Download (no modal friction!)
+  const handleOneClickDownload = useCallback(() => {
+    if (!enhancedCanvas) return;
+    enhancedCanvas.toBlob(
+      (blob) => {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const base = fileName.replace(/\.[^/.]+$/, '') || 'photo';
+        a.href = url;
+        a.download = `${base}-enhanced.${getExtensionForFormat(exportFormat)}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setDownloaded(true);
+        setTimeout(() => setDownloaded(false), 2000);
+      },
+      exportFormat,
+      exportFormat === 'image/png' ? undefined : 0.94
+    );
+  }, [enhancedCanvas, fileName, exportFormat]);
 
   return (
     <div
-      className="app-shell"
+      className="minimal-app"
       onDragOver={(e) => {
         e.preventDefault();
-        if (activePhoto) setIsDraggingGlobal(true);
+        if (sourceCanvas) setIsDraggingGlobal(true);
       }}
       onDragLeave={(e) => {
         if (e.currentTarget === e.target) setIsDraggingGlobal(false);
@@ -578,326 +297,170 @@ export const App: React.FC = () => {
       onDrop={(e) => {
         e.preventDefault();
         setIsDraggingGlobal(false);
-        const files = Array.from(e.dataTransfer.files).filter((f) =>
+        const file = Array.from(e.dataTransfer.files).find((f) =>
           f.type.startsWith('image/')
         );
-        if (files.length > 0) {
-          handleFilesSelected(files, Boolean(activePhoto));
-        }
+        if (file) handleFileSelected(file);
       }}
     >
       <input
         ref={fileInputRef}
         type="file"
-        multiple
         accept="image/png,image/jpeg,image/webp,image/avif,image/gif"
         className="sr-only"
         onChange={(e) => {
-          const files = Array.from(e.target.files ?? []).filter((f) =>
-            f.type.startsWith('image/')
-          );
-          if (files.length > 0) handleFilesSelected(files, false);
-          e.target.value = '';
-        }}
-      />
-      <input
-        ref={addMoreInputRef}
-        type="file"
-        multiple
-        accept="image/png,image/jpeg,image/webp,image/avif,image/gif"
-        className="sr-only"
-        onChange={(e) => {
-          const files = Array.from(e.target.files ?? []).filter((f) =>
-            f.type.startsWith('image/')
-          );
-          if (files.length > 0) handleFilesSelected(files, true);
+          const file = e.target.files?.[0];
+          if (file) handleFileSelected(file);
           e.target.value = '';
         }}
       />
 
-      {/* Top Studio Header */}
-      <header className="studio-header">
-        <div className="brand-cluster">
+      {/* Ultra-Clean Top Bar */}
+      <header className="minimal-topbar">
+        <button
+          type="button"
+          className="brand-home-btn"
+          onClick={() => {
+            abortRef.current?.abort();
+            setSourceCanvas(null);
+            setEnhancedCanvas(null);
+            setErrorMsg(null);
+          }}
+        >
           <div className="brand-mark remini-mark">
             <Sparkles size={16} />
           </div>
           <span className="brand-name">ImageUP</span>
-          <span className="brand-divider" />
-          <span className="brand-subtitle">
-            {activePhoto ? activePhoto.name : 'AI Face & Photo Enhancer'}
-          </span>
-        </div>
+        </button>
 
-        {activePhoto && (
-          <div className="header-actions">
+        <div className="topbar-right">
+          {sourceCanvas && (
             <button
               type="button"
-              className={`btn-remini-outline ${usingCloud ? 'active' : ''}`}
-              onClick={() => setActiveTab('remini')}
-              title="Remini-style Cloud Face & Photo Restoration"
-            >
-              <Sparkles size={14} />
-              <span>{isCloudRunning ? 'Restoring…' : usingCloud ? 'Face Restored' : 'Remini AI'}</span>
-            </button>
-
-            <div className="action-group">
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={handleUndo}
-                disabled={!canUndo}
-                title="Undo (Ctrl+Z)"
-                aria-label="Undo"
-              >
-                <Undo2 size={15} />
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={handleRedo}
-                disabled={!canRedo}
-                title="Redo (Ctrl+Shift+Z)"
-                aria-label="Redo"
-              >
-                <Redo2 size={15} />
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={handleReset}
-                disabled={activeModeId === 'original' && !usingCloud}
-                title="Reset to original"
-                aria-label="Reset"
-              >
-                <RotateCcw size={15} />
-              </button>
-            </div>
-
-            <button
-              type="button"
-              className="btn-secondary"
+              className="topbar-pill-btn"
               onClick={() => fileInputRef.current?.click()}
             >
-              <ImagePlus size={14} />
-              <span>Open</span>
+              <ImagePlus size={15} />
+              <span>New Photo</span>
             </button>
-
-            <button
-              type="button"
-              className="btn-remini"
-              onClick={() => setShowExportModal(true)}
-            >
-              <Download size={14} />
-              <span>Save HD</span>
-            </button>
-          </div>
-        )}
+          )}
+          <button
+            type="button"
+            className="topbar-gear-btn"
+            onClick={() => setSettingsOpen(true)}
+            title="Enhancement Settings & Cloud Pro AI"
+            aria-label="Settings"
+          >
+            <Settings size={17} />
+            {hasCloudKey && <span className="gear-dot" />}
+          </button>
+        </div>
       </header>
 
-      {/* Main Content */}
-      {!activePhoto ? (
+      {/* Main Centered Experience */}
+      {!sourceCanvas ? (
         <DropZone
-          onFilesSelected={(files) => handleFilesSelected(files, false)}
+          onFileSelected={handleFileSelected}
           onSampleSelected={handleSampleSelected}
         />
       ) : (
-        <main className="studio-workspace">
-          <div className="stage-column">
-            <CompareCanvas
-              originalCanvas={activePhoto.canvas}
-              enhancedCanvas={enhancedCanvas}
-              outputWidth={enhancedCanvas?.width ?? activePhoto.canvas.width}
-              outputHeight={enhancedCanvas?.height ?? activePhoto.canvas.height}
-              activePresetName={usingCloud ? 'Cloud Face AI' : activeMode.name}
-              aiBadge={activeBadgeLabel}
-              busyMessage={
-                isCloudRunning
-                  ? `Restoring faces & HD detail on ${cloudProvider === 'replicate' ? 'Replicate' : 'fal.ai'} GPU (${cloudElapsedSec.toFixed(1)}s)…`
-                  : null
-              }
-              renderMs={usingCloud && cloudResult ? cloudResult.durationMs : gpuMs}
-              viewMode={viewMode}
-              onViewModeChange={setViewMode}
-            />
+        <main className="minimal-workspace">
+          <MinimalStage
+            originalCanvas={sourceCanvas}
+            enhancedCanvas={enhancedCanvas}
+            isEnhancing={isEnhancing}
+            enhanceStatus={enhanceStatus}
+          />
 
-            {/* Batch Queue Filmstrip */}
-            {photos.length > 0 && (
-              <div className="batch-strip">
-                <div className="batch-items">
-                  {photos.map((p) => (
-                    <div
-                      key={p.id}
-                      className={`batch-thumb-card ${p.id === activePhoto.id ? 'active' : ''}`}
-                      onClick={() => activatePhoto(p)}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') activatePhoto(p);
-                      }}
-                      title={p.name}
-                    >
-                      <img src={p.thumbUrl} alt={p.name} draggable={false} />
-                      {photos.length > 1 && (
-                        <button
-                          type="button"
-                          className="batch-remove-btn"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleRemovePhoto(p.id);
-                          }}
-                          aria-label={`Remove ${p.name}`}
-                        >
-                          <Trash2 size={10} />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                  <button
-                    type="button"
-                    className="batch-add-btn"
-                    onClick={() => addMoreInputRef.current?.click()}
-                    title="Add more photos to batch"
-                  >
-                    <Plus size={16} />
-                    <span>Add</span>
-                  </button>
-                </div>
-
-                {photos.length > 1 && (
-                  <button
-                    type="button"
-                    className="btn-remini batch-download-btn"
-                    onClick={handleBatchDownloadAll}
-                    disabled={isBatchDownloading}
-                  >
-                    <Download size={13} />
-                    <span>
-                      {isBatchDownloading
-                        ? 'Saving Batch…'
-                        : `Save All (${photos.length})`}
-                    </span>
-                  </button>
-                )}
+          {/* Floating Clean Bottom Action Bar — 1 Click! */}
+          <div className="minimal-dock">
+            {errorMsg && (
+              <div className="dock-error">
+                <span>{errorMsg}</span>
+                <button
+                  type="button"
+                  className="dock-error-close"
+                  onClick={() => setErrorMsg(null)}
+                  aria-label="Dismiss error"
+                >
+                  <X size={13} />
+                </button>
               </div>
             )}
+
+            {resultMeta && !isEnhancing && (
+              <div className="dock-meta">{resultMeta}</div>
+            )}
+
+            <div className="dock-actions">
+              {!enhancedCanvas ? (
+                <button
+                  type="button"
+                  className="btn-hero-enhance"
+                  onClick={handleOneClickEnhance}
+                  disabled={isEnhancing}
+                >
+                  <Sparkles size={18} />
+                  <span>{isEnhancing ? 'Enhancing…' : 'Enhance'}</span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="btn-dock-secondary"
+                    onClick={handleOneClickEnhance}
+                    disabled={isEnhancing}
+                    title="Re-run enhancement with current settings"
+                  >
+                    <RotateCw size={15} />
+                    <span>Enhance Again</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-hero-enhance"
+                    onClick={handleOneClickDownload}
+                  >
+                    {downloaded ? <Check size={18} /> : <Download size={18} />}
+                    <span>{downloaded ? 'Saved HD!' : 'Download HD'}</span>
+                  </button>
+                </>
+              )}
+            </div>
           </div>
-
-          <aside className="studio-sidebar">
-            <Histogram data={histogram} />
-
-            {/* 3-Tab Switcher: Remini AI (Cloud GPU) | 1-Tap GPU (Free 15ms) | Adjust */}
-            <div className="sidebar-tabs sidebar-tabs-3" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'remini'}
-                className={`sidebar-tab ${activeTab === 'remini' ? 'active' : ''}`}
-                onClick={() => setActiveTab('remini')}
-              >
-                <Sparkles size={14} />
-                <span>Remini AI</span>
-                {usingCloud && <span className="tab-live-dot remini-dot" />}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'instant'}
-                className={`sidebar-tab ${activeTab === 'instant' ? 'active' : ''}`}
-                onClick={() => setActiveTab('instant')}
-              >
-                <Zap size={14} />
-                <span>1-Tap GPU</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'adjust'}
-                className={`sidebar-tab ${activeTab === 'adjust' ? 'active' : ''}`}
-                onClick={() => setActiveTab('adjust')}
-              >
-                <SlidersHorizontal size={14} />
-                <span>Adjust</span>
-              </button>
-            </div>
-
-            <div className="sidebar-scroll">
-              {activeTab === 'remini' && (
-                <ReminiCloudPanel
-                  sourceWidth={activePhoto.canvas.width}
-                  sourceHeight={activePhoto.canvas.height}
-                  cloudStatus={cloudStatus}
-                  provider={cloudProvider}
-                  model={cloudModel}
-                  fidelity={faceFidelity}
-                  upscale={cloudUpscale}
-                  faceEnhance={faceEnhance}
-                  backgroundEnhance={backgroundEnhance}
-                  isRunning={isCloudRunning}
-                  elapsedSec={cloudElapsedSec}
-                  cloudResult={cloudResult}
-                  cloudEnabled={cloudEnabled}
-                  error={cloudError}
-                  onProviderChange={setCloudProvider}
-                  onModelChange={setCloudModel}
-                  onFidelityChange={setFaceFidelity}
-                  onUpscaleChange={setCloudUpscale}
-                  onFaceEnhanceChange={setFaceEnhance}
-                  onBackgroundEnhanceChange={setBackgroundEnhance}
-                  onRunRestore={handleRunCloudRestore}
-                  onCancel={() => cloudAbortRef.current?.abort()}
-                  onToggleEnabled={setCloudEnabled}
-                  onClearResult={() => {
-                    cloudAbortRef.current?.abort();
-                    setCloudResult(null);
-                    setCloudEnabled(false);
-                  }}
-                />
-              )}
-
-              {activeTab === 'instant' && (
-                <InstantEnhancePanel
-                  sourceWidth={activePhoto.canvas.width}
-                  sourceHeight={activePhoto.canvas.height}
-                  activeModeId={activeModeId}
-                  scale={gpuScale}
-                  strength={strength}
-                  gpuMs={gpuMs}
-                  gpuBackend={gpuBackend}
-                  autoAnalysis={activePhoto.analysis}
-                  onSelectMode={handleSelectMode}
-                  onSelectScale={handleSelectScale}
-                  onStrengthChange={setStrength}
-                />
-              )}
-
-              {activeTab === 'adjust' && (
-                <AdjustmentPanel
-                  settings={toneSettings}
-                  onChange={handleManualToneChange}
-                />
-              )}
-            </div>
-          </aside>
         </main>
       )}
 
+      {/* Global Drag Overlay */}
       {isDraggingGlobal && (
         <div className="global-drop-overlay">
           <div className="global-drop-card">
             <ImagePlus size={36} />
-            <span>Drop photos to restore &amp; enhance</span>
+            <span>Drop photo to enhance</span>
           </div>
         </div>
       )}
 
-      {showExportModal && enhancedCanvas && activePhoto && (
-        <ExportModal
-          enhancedCanvas={enhancedCanvas}
-          fileName={activePhoto.name}
-          summaryLabel={exportSummary}
-          onClose={() => setShowExportModal(false)}
-        />
-      )}
+      {/* Hidden Power Settings Drawer */}
+      <SettingsDrawer
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        cloudStatus={cloudStatus}
+        enginePref={enginePref}
+        onEnginePrefChange={setEnginePref}
+        provider={provider}
+        onProviderChange={setProvider}
+        cloudModel={cloudModel}
+        onCloudModelChange={setCloudModel}
+        upscale={upscale}
+        onUpscaleChange={setUpscale}
+        fidelity={fidelity}
+        onFidelityChange={setFidelity}
+        localMode={localMode}
+        onLocalModeChange={setLocalMode}
+        exportFormat={exportFormat}
+        onExportFormatChange={setExportFormat}
+        onKeyChanged={() => setKeyTick((t) => t + 1)}
+      />
     </div>
   );
 };

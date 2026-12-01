@@ -1,14 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ImagePlus, Layers, ShieldCheck, Sparkles, Upload, Zap } from 'lucide-react';
+import { ImagePlus, Sparkles, Upload } from 'lucide-react';
 import { SAMPLE_PHOTOS, SamplePhoto } from '../engine/sampleImages';
 
 interface DropZoneProps {
-  onFilesSelected: (files: File[]) => void;
+  onFileSelected: (file: File) => void;
   onSampleSelected: (sample: SamplePhoto) => void;
 }
 
 export const DropZone: React.FC<DropZoneProps> = ({
-  onFilesSelected,
+  onFileSelected,
   onSampleSelected,
 }) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -20,12 +20,12 @@ export const DropZone: React.FC<DropZoneProps> = ({
     for (const sample of SAMPLE_PHOTOS) {
       const full = sample.generate();
       const thumb = document.createElement('canvas');
-      thumb.width = 240;
-      thumb.height = 160;
+      thumb.width = 200;
+      thumb.height = 134;
       const ctx = thumb.getContext('2d');
       if (ctx) {
         ctx.drawImage(full, 0, 0, thumb.width, thumb.height);
-        generated[sample.id] = thumb.toDataURL('image/jpeg', 0.84);
+        generated[sample.id] = thumb.toDataURL('image/jpeg', 0.82);
       }
     }
     setSampleThumbs(generated);
@@ -34,31 +34,24 @@ export const DropZone: React.FC<DropZoneProps> = ({
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragOver(false);
-    const files = Array.from(e.dataTransfer.files).filter((f) =>
+    const file = Array.from(e.dataTransfer.files).find((f) =>
       f.type.startsWith('image/')
     );
-    if (files.length > 0) {
-      onFilesSelected(files);
-    }
+    if (file) onFileSelected(file);
   };
 
   return (
-    <div className="welcome-shell">
-      <div className="welcome-inner">
-        <div className="welcome-badge remini-welcome-badge">
-          <Sparkles size={13} />
-          <span>Remini-Style Cloud Face AI + Instant 15ms WebGL2 GPU</span>
-        </div>
-
-        <h1 className="welcome-title">
-          Restore blurry faces &amp; photos into crisp HD.
+    <div className="minimal-welcome">
+      <div className="minimal-welcome-inner">
+        <h1 className="hero-title">
+          Enhance any photo in <span>one click</span>.
         </h1>
-        <p className="welcome-subtitle">
-          Powered by <strong>Topaz Photo AI</strong>, <strong>Crystal / SeedVR2 Diffusion</strong>, <strong>Recraft Crisp</strong> &amp; <strong>CodeFormer</strong> on Replicate / fal.ai cloud GPUs (2–5s), plus a free instant WebGL2 deconvolution + FSR GPU engine built right in.
+        <p className="hero-sub">
+          Unblur, denoise, and restore crisp HD clarity automatically — no sliders, no clutter.
         </p>
 
         <div
-          className={`dropzone-box ${isDragOver ? 'drag-over' : ''}`}
+          className={`hero-dropzone ${isDragOver ? 'drag-over' : ''}`}
           onDragOver={(e) => {
             e.preventDefault();
             setIsDragOver(true);
@@ -75,74 +68,45 @@ export const DropZone: React.FC<DropZoneProps> = ({
           <input
             ref={inputRef}
             type="file"
-            multiple
             accept="image/png,image/jpeg,image/webp,image/avif,image/gif"
             className="sr-only"
             onChange={(e) => {
-              const files = Array.from(e.target.files ?? []).filter((f) =>
-                f.type.startsWith('image/')
-              );
-              if (files.length > 0) onFilesSelected(files);
+              const file = e.target.files?.[0];
+              if (file) onFileSelected(file);
+              e.target.value = '';
             }}
           />
-          <div className="dropzone-icon citrus-drop-icon">
-            <ImagePlus size={28} />
+          <div className="hero-drop-icon">
+            <ImagePlus size={30} />
           </div>
-          <div className="dropzone-headline">
-            Drop photos here, or <span>browse files</span>
+          <div className="hero-drop-title">Drop a photo here</div>
+          <div className="hero-drop-sub">
+            JPG, PNG or WebP &middot; Paste with <kbd>Ctrl</kbd>+<kbd>V</kbd>
           </div>
-          <div className="dropzone-hint">
-            Single or batch JPG, PNG, WebP &middot; Or paste directly with <kbd>Ctrl</kbd>+<kbd>V</kbd>
-          </div>
-          <button type="button" className="btn-citrus dropzone-cta">
-            <Upload size={15} />
-            <span>Enhance Photos</span>
+          <button type="button" className="hero-upload-btn">
+            <Upload size={16} />
+            <span>Upload Photo</span>
           </button>
         </div>
 
-        <div className="welcome-pills">
-          <div className="feature-pill">
-            <Zap size={14} />
-            <span>Sub-second GPU enhancement</span>
-          </div>
-          <div className="feature-pill">
-            <Sparkles size={14} />
-            <span>Natural unblur &amp; 2×/4× FSR HD</span>
-          </div>
-          <div className="feature-pill">
-            <Layers size={14} />
-            <span>Batch queue ready</span>
-          </div>
-          <div className="feature-pill">
-            <ShieldCheck size={14} />
-            <span>Zero server uploads</span>
-          </div>
-        </div>
-
-        {/* Sample Photos */}
-        <div className="samples-section">
-          <div className="samples-heading">Or test instant 1-tap HD with a sample photo</div>
-          <div className="samples-grid">
+        {/* Minimal 1-click try-it sample strip */}
+        <div className="try-strip">
+          <span className="try-label">
+            <Sparkles size={12} /> Try a sample:
+          </span>
+          <div className="try-thumbs">
             {SAMPLE_PHOTOS.map((sample) => (
               <button
                 key={sample.id}
                 type="button"
-                className="sample-card"
+                className="try-thumb-btn"
                 onClick={() => onSampleSelected(sample)}
+                title={`Try ${sample.name}`}
               >
-                <div className="sample-thumb-wrap">
-                  {sampleThumbs[sample.id] && (
-                    <img
-                      src={sampleThumbs[sample.id]}
-                      alt={sample.name}
-                      className="sample-thumb"
-                    />
-                  )}
-                </div>
-                <div className="sample-info">
-                  <div className="sample-name">{sample.name}</div>
-                  <div className="sample-desc">{sample.description}</div>
-                </div>
+                {sampleThumbs[sample.id] && (
+                  <img src={sampleThumbs[sample.id]} alt={sample.name} />
+                )}
+                <span>{sample.name.replace(' (Low-Res)', '')}</span>
               </button>
             ))}
           </div>
