@@ -39,17 +39,17 @@ void main() {
 `;
 
 /**
- * Pass 1 (Run twice cascaded): True YCbCr Edge-Preserving Chroma + Luma Denoiser.
- * - Aggressively eliminates colored ISO blotches in Cb/Cr without bleeding across edges.
- * - Smooths salt-and-pepper grain in Y using a 7x7 / 5x5 bilateral kernel with strong
- *   edge-stopping so flat skies, water, and skin become silky clean while real edges stay sharp.
+ * Pass 1 (Cascaded Circular SmartDeNoise in YCbCr — inspired by BrutPitt/glslSmartDeNoise):
+ * - Uses a true isotropic circular kernel (pt = sqrt(r^2 - dx^2)) to eliminate boxy artifacts.
+ * - Separates YCbCr so chroma noise blotches vanish cleanly while luma edges & fine details stay crisp.
  */
 const DENOISE_FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D uTex;
 uniform vec2 uTexelSize;
 uniform float uDenoise;
-uniform int uRadius; // 3 on pass 1 (7x7), 2 on pass 2 (5x5)
+uniform int uRadius; // 3 on pass 1 (circular r=3), 2 on pass 2 (tightened circular r=2)
+uniform float uSigmaScale; // 1.0 on pass 1, 0.72 on pass 2 to preserve delicate textures
 in vec2 vUv;
 out vec4 fragColor;
 
@@ -76,38 +76,41 @@ void main() {
 
   vec3 cYcc = rgbToYcbcr(center.rgb);
 
-  // Adaptive range sigmas: wide enough to collapse ISO grain, sharp cutoff at real edges
-  float sigmaY = mix(0.045, 0.175, uDenoise);
-  float sigmaC = sigmaY * 2.2;
-  float invTwoSigYSq = 1.0 / (2.0 * sigmaY * sigmaY);
-  float invTwoSigCSq = 1.0 / (2.0 * sigmaC * sigmaC);
-  float sigmaS = float(uRadius) * 0.85;
-  float invTwoSigSSq = 1.0 / (2.0 * sigmaS * sigmaS);
+  // BrutPitt glslSmartDeNoise circular Gaussian-bilateral math in YCbCr
+  float rad = float(uRadius);
+  float radQ = rad * rad;
+  float sigmaY = mix(0.042, 0.165, uDenoise) * uSigmaScale;
+  float sigmaC = sigmaY * 2.25;
+  float invTwoSigYSq = 0.5 / (sigmaY * sigmaY);
+  float invTwoSigCSq = 0.5 / (sigmaC * sigmaC);
+  float sigmaS = max(1.0, rad * 0.78);
+  float invTwoSigSSq = 0.5 / (sigmaS * sigmaS);
 
   float ySum = cYcc.x;
   float yWSum = 1.0;
   vec2 cSum = cYcc.yz;
   float cWSum = 1.0;
 
-  for (int dy = -3; dy <= 3; dy++) {
-    if (abs(dy) > uRadius) continue;
-    for (int dx = -3; dx <= 3; dx++) {
-      if (abs(dx) > uRadius || (dx == 0 && dy == 0)) continue;
+  for (int dx = -3; dx <= 3; dx++) {
+    float fdx = float(dx);
+    if (abs(fdx) > rad) continue;
+    float maxY = floor(sqrt(max(0.0, radQ - fdx * fdx)));
+    for (int dy = -3; dy <= 3; dy++) {
+      float fdy = float(dy);
+      if (abs(fdy) > maxY || (dx == 0 && dy == 0)) continue;
 
-      vec2 offset = vec2(float(dx), float(dy)) * uTexelSize;
+      vec2 offset = vec2(fdx, fdy) * uTexelSize;
       vec3 sYcc = rgbToYcbcr(texture(uTex, vUv + offset).rgb);
 
       float dY = sYcc.x - cYcc.x;
       vec2 dC = sYcc.yz - cYcc.yz;
-      float dS2 = float(dx * dx + dy * dy);
+      float dS2 = fdx * fdx + fdy * fdy;
       float wSpatial = exp(-dS2 * invTwoSigSSq);
 
-      // Luma weight stops sharply at real edges
       float wY = wSpatial * exp(-(dY * dY) * invTwoSigYSq - dot(dC, dC) * (invTwoSigCSq * 0.5));
       ySum += sYcc.x * wY;
       yWSum += wY;
 
-      // Chroma weight cleans color noise even more smoothly while still respecting luminance borders
       float wC = wSpatial * exp(-(dY * dY) * (invTwoSigYSq * 0.65) - dot(dC, dC) * invTwoSigCSq);
       cSum += sYcc.yz * wC;
       cWSum += wC;
@@ -117,7 +120,6 @@ void main() {
   vec3 cleanYcc = vec3(ySum / yWSum, cSum / cWSum);
   vec3 cleanRgb = ycbcrToRgb(cleanYcc);
 
-  // Apply full denoised output whenever denoise >= 0.25 (eliminates residual grain!)
   float blendAmt = smoothstep(0.0, 0.25, uDenoise);
   fragColor = vec4(mix(center.rgb, cleanRgb, blendAmt), center.a);
 }
@@ -592,10 +594,16 @@ class WebGL2PhotoEngine {
       let curW = srcW;
       let curH = srcH;
 
-      // Pass 1: Two-Pass Cascaded YCbCr Edge-Preserving Denoise (7x7 -> 5x5)
+      // Pass 1: Two-Pass Cascaded Circular YCbCr SmartDeNoise (r=3 -> tightened r=2)
       if (params.denoise > 0.005) {
-        const radii = params.denoise > 0.25 ? [3, 2] : [2];
-        for (const radius of radii) {
+        const passesCfg: { radius: number; sigmaScale: number }[] =
+          params.denoise > 0.25
+            ? [
+                { radius: 3, sigmaScale: 1.0 },
+                { radius: 2, sigmaScale: 0.72 },
+              ]
+            : [{ radius: 2, sigmaScale: 0.9 }];
+        for (const cfg of passesCfg) {
           const texDenoise = this.createTexture(curW, curH);
           const fboDenoise = this.createFBO(texDenoise);
           textures.push(texDenoise);
@@ -609,7 +617,8 @@ class WebGL2PhotoEngine {
           gl.uniform1i(gl.getUniformLocation(this.progDenoise, 'uTex'), 0);
           gl.uniform2f(gl.getUniformLocation(this.progDenoise, 'uTexelSize'), 1 / curW, 1 / curH);
           gl.uniform1f(gl.getUniformLocation(this.progDenoise, 'uDenoise'), params.denoise);
-          gl.uniform1i(gl.getUniformLocation(this.progDenoise, 'uRadius'), radius);
+          gl.uniform1i(gl.getUniformLocation(this.progDenoise, 'uRadius'), cfg.radius);
+          gl.uniform1f(gl.getUniformLocation(this.progDenoise, 'uSigmaScale'), cfg.sigmaScale);
           gl.drawArrays(gl.TRIANGLES, 0, 3);
 
           currentTex = texDenoise;

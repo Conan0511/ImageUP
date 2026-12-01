@@ -26,9 +26,10 @@ import {
   getInstantMode,
   InstantModeId,
 } from './engine/gpu/instantModes';
+import { runNeuralWebGL2x } from './engine/gpu/neuralWebGLSR';
 import { runInstantGPUEnhance } from './engine/gpu/webglEnhancer';
 import { SamplePhoto } from './engine/sampleImages';
-import { ExportFormat } from './engine/types';
+import { DEFAULT_SETTINGS, ExportFormat } from './engine/types';
 
 function analyzeCanvasFast(canvas: HTMLCanvasElement) {
   const maxDim = 480;
@@ -221,15 +222,20 @@ export const App: React.FC = () => {
       return;
     }
 
-    // Instant Local WebGL2 GPU Enhance (with a crisp 380ms Remini scan sweep!)
-    setEnhanceStatus('Enhancing photo…');
+    // Instant Local Neural WebGL2 Pipeline:
+    // 1) Circular YCbCr SmartDeNoise + RL Deconvolution (BrutPitt/glslSmartDeNoise)
+    // 2) Real Neural 2x CNN Super-Resolution on WebGL2 GPU (sb2702/websr-webgl)
+    // 3) Edge-Gated AMD RCAS Sharpening + Retinex Local Contrast + Auto Tone
+    setEnhanceStatus('Enhancing with Neural WebGL2…');
     try {
+      const t0 = performance.now();
       const analysis = analyzeCanvasFast(sourceCanvas);
       const modeDef = getInstantMode(localMode);
       const tone = modeDef.buildTone(analysis);
       const effectiveScale: 1 | 2 | 4 =
         Math.max(sourceCanvas.width, sourceCanvas.height) > 2200 ? 1 : upscale;
-      const params = buildGPUParams(
+
+      const fullParams = buildGPUParams(
         modeDef,
         effectiveScale,
         1,
@@ -237,16 +243,53 @@ export const App: React.FC = () => {
         analysis.metrics.noiseLevel
       );
 
-      const [res] = await Promise.all([
-        Promise.resolve().then(() => runInstantGPUEnhance(sourceCanvas, params)),
-        new Promise((r) => setTimeout(r, 380)),
-      ]);
+      let finalCanvas: HTMLCanvasElement;
+      let engineTag = 'WebGL2 HD';
+
+      if (effectiveScale >= 2) {
+        // Step 1: Clean grain cleanly at native resolution before neural CNN upscaling
+        const denoised = runInstantGPUEnhance(sourceCanvas, {
+          scale: 1,
+          denoise: fullParams.denoise,
+          unblur: 0,
+          clarity: 0,
+          strength: 1,
+          tone: { ...DEFAULT_SETTINGS },
+        });
+
+        // Step 2: Run real pre-trained 2x CNN on WebGL2 GPU (@websr/webgl)
+        const neural = await runNeuralWebGL2x(denoised.canvas);
+
+        if (neural) {
+          // Step 3: Optional extra 2x FSR for 4x Ultra + Edge-Gated RCAS & Auto Tone
+          const post = runInstantGPUEnhance(neural.canvas, {
+            scale: effectiveScale === 4 ? 2 : 1,
+            denoise: 0,
+            unblur: fullParams.unblur * 0.72,
+            clarity: fullParams.clarity,
+            strength: 1,
+            tone,
+          });
+          finalCanvas = post.canvas;
+          engineTag = 'Neural CNN';
+        } else {
+          // Seamless fallback to full AMD FSR 1.0 EASU GPU pipeline
+          finalCanvas = runInstantGPUEnhance(sourceCanvas, fullParams).canvas;
+        }
+      } else {
+        finalCanvas = runInstantGPUEnhance(sourceCanvas, fullParams).canvas;
+      }
+
+      const elapsed = Math.max(1, Math.round(performance.now() - t0));
+      if (elapsed < 320) {
+        await new Promise((r) => setTimeout(r, 320 - elapsed));
+      }
 
       if (controller.signal.aborted) return;
 
-      setEnhancedCanvas(res.canvas);
+      setEnhancedCanvas(finalCanvas);
       setResultMeta(
-        `${res.width} × ${res.height} HD · ${res.durationMs}ms`
+        `${finalCanvas.width} × ${finalCanvas.height} HD · ${engineTag} · ${elapsed}ms`
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Enhancement failed.');

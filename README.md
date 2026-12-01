@@ -1,28 +1,27 @@
-# ImageUP — Remini & Citrus-Grade AI Photo Enhancer
+# ImageUP — 1-Click AI Photo & Face Enhancer
 
-A web application combining **2025–2026 state-of-the-art Cloud GPU restoration models** (Replicate & fal.ai) with a **free instant WebGL2 GPU optical deconvolution + FSR enhancer** directly in the browser.
+A minimalist, **Remini & Citrus-inspired 1-click photo enhancer** with **zero sidebar clutter**. Upload or drop a photo, click **Enhance**, slide **Before / After**, and click **Download HD**.
 
-## 2026 Pro AI Models (Cloud GPU — 2–5s)
+## Built-In Local Neural WebGL2 Engine (Free, Offline, Sub-Second)
 
-| Mode | Replicate Model | fal.ai Model | Best For |
-| :--- | :--- | :--- | :--- |
-| **Topaz Photo AI** | `topazlabs/image-upscale` (`Low Resolution V2` + Face Recovery) | `fal-ai/topaz/upscale/image` | Commercial #1 all-rounder; beats Remini on natural facial realism |
-| **Next-Gen Diffusion / Portrait** | `philz1337x/crystal-upscaler` | `fal-ai/seedvr/upscale/image` (ByteDance SeedVR2 DiT) | Authentic skin pores, hair, fabric micro-texture with zero plastic look |
-| **Recraft Crisp HD** | `recraft-ai/recraft-crisp-upscale` | `fal-ai/recraft/upscale/crisp` | Fast Citrus-style clean sharpness (~$0.004 flat/photo) |
-| **CodeFormer Face Rescue** | `sczhou/codeformer` | `fal-ai/codeformer` | Severely blurred or vintage family portraits with identity fidelity slider |
+Runs directly on your browser's GPU—no API key required:
 
-## Free Instant WebGL2 GPU Engine (~15–25ms, No API Key Required)
+1. **Auto Noise Estimation + Circular YCbCr SmartDeNoise** (inspired by [`BrutPitt/glslSmartDeNoise`](https://github.com/BrutPitt/glslSmartDeNoise), BSD-2-Clause) — removes ISO grain and color blotches while preserving fine textures.
+2. **Real Pre-Trained 2× Neural CNN Super-Resolution on WebGL2** (powered by [`@websr/webgl`](https://github.com/sb2702/websr-webgl) & [`sb2702/websr`](https://github.com/sb2702/websr) `websr/cnn-m` / `cnn-s`, MIT License, Anime4K architecture) — runs convolutional neural network layers directly in WebGL2 fragment shaders, with automatic fallback to **AMD FidelityFX FSR 1.0 EASU**.
+3. **Sobel Edge-Gated AMD RCAS + Retinex Local Contrast + Auto Tone** — sharpens real edges without re-amplifying noise or creating halos.
 
-1. **Joint Bilateral Edge-Preserving Denoise & De-Blocking**
-2. **2-Iteration Damped Richardson-Lucy Optical Deconvolution** (inverts soft lens blur on GPU)
-3. **AMD FidelityFX FSR 1.0 EASU** (12-tap directional edge-adaptive 2× / 4× upscaling)
-4. **AMD FidelityFX RCAS + Dual-Scale Local Contrast (Retinex clarity) + Auto Tone**
+## Optional Cloud Pro AI (Remini / Topaz Grade — Inside `⚙️` Settings)
+
+Add a **Replicate** or **fal.ai** API key in `.env` or the top-right `⚙️` Settings drawer to automatically unlock 2–5s cloud GPU restoration:
+
+- **Topaz Photo AI** (`topazlabs/image-upscale` / `fal-ai/topaz/upscale/image`) — Dedicated Face Recovery + Low Resolution V2
+- **Crystal Portrait HD** (`philz1337x/crystal-upscaler`) / **ByteDance SeedVR2 Diffusion** (`fal-ai/seedvr/upscale/image`)
+- **Recraft Crisp HD** (`recraft-ai/recraft-crisp-upscale` / `fal-ai/recraft/upscale/crisp`)
+- **CodeFormer Face Rescue** (`sczhou/codeformer` / `fal-ai/codeformer`)
 
 ## Quick Start
 
 ```bash
 npm install
-cp .env.example .env
-# Add REPLICATE_API_TOKEN or FAL_KEY in .env (or paste directly inside the Remini AI panel)
 npm run dev
 ```
