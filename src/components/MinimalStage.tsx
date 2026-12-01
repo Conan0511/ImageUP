@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { MoveHorizontal } from 'lucide-react';
+import { Eye, MoveHorizontal, ZoomIn, ZoomOut } from 'lucide-react';
 
 interface MinimalStageProps {
   originalCanvas: HTMLCanvasElement;
@@ -9,10 +9,11 @@ interface MinimalStageProps {
 }
 
 /**
- * Full-bleed, clutter-free Remini/Citrus photo stage.
- * - Pre-enhance: displays the original photo cleanly centered.
- * - During enhance: animates a sleek glowing scan beam across the photo.
- * - Post-enhance: reveals an effortless draggable Before / After curtain.
+ * Full-bleed, Liquid Glass Remini / Magnific photo stage.
+ * - Pre-enhance: clean centered photo with ambient studio rim.
+ * - During enhance: glowing scan beam sweep with frosted status pill.
+ * - Post-enhance: draggable Before / After curtain with dynamic edge-fading badges,
+ *   subtle 2x detail inspection zoom, and hold-to-view original.
  */
 export const MinimalStage: React.FC<MinimalStageProps> = ({
   originalCanvas,
@@ -28,8 +29,9 @@ export const MinimalStage: React.FC<MinimalStageProps> = ({
   const [box, setBox] = useState({ width: 0, height: 0 });
   const [splitPct, setSplitPct] = useState(50);
   const [dragging, setDragging] = useState(false);
+  const [holdingOriginal, setHoldingOriginal] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
 
-  // Fit photo frame cleanly to available viewport with zero letterboxing
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -48,7 +50,6 @@ export const MinimalStage: React.FC<MinimalStageProps> = ({
     return () => ro.disconnect();
   }, []);
 
-  // Draw original photo
   useEffect(() => {
     const c = origRef.current;
     if (!c) return;
@@ -59,9 +60,9 @@ export const MinimalStage: React.FC<MinimalStageProps> = ({
       ctx.clearRect(0, 0, c.width, c.height);
       ctx.drawImage(originalCanvas, 0, 0);
     }
+    setZoomed(false);
   }, [originalCanvas]);
 
-  // Draw enhanced photo
   useEffect(() => {
     const c = enhRef.current;
     if (!c || !enhancedCanvas) return;
@@ -74,7 +75,6 @@ export const MinimalStage: React.FC<MinimalStageProps> = ({
     }
   }, [enhancedCanvas]);
 
-  // Reset divider smoothly to 50% when a new enhanced result arrives
   useEffect(() => {
     if (enhancedCanvas) setSplitPct(50);
   }, [enhancedCanvas]);
@@ -100,6 +100,24 @@ export const MinimalStage: React.FC<MinimalStageProps> = ({
     };
   }, [dragging, updateSplit]);
 
+  // Hold backslash key to peek original
+  useEffect(() => {
+    const onDown = (e: KeyboardEvent) => {
+      if (e.key === '\\' && !(e.target instanceof HTMLInputElement)) {
+        setHoldingOriginal(true);
+      }
+    };
+    const onUp = (e: KeyboardEvent) => {
+      if (e.key === '\\') setHoldingOriginal(false);
+    };
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    return () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+    };
+  }, []);
+
   const aspect =
     originalCanvas.height > 0
       ? originalCanvas.width / originalCanvas.height
@@ -117,13 +135,13 @@ export const MinimalStage: React.FC<MinimalStageProps> = ({
     }
   }
 
-  const showSplit = Boolean(enhancedCanvas) && !isEnhancing;
+  const showSplit = Boolean(enhancedCanvas) && !isEnhancing && !holdingOriginal;
 
   return (
     <div className="minimal-stage" ref={containerRef}>
       <div
         ref={frameRef}
-        className={`minimal-photo-frame ${showSplit ? 'is-split' : ''}`}
+        className={`minimal-photo-frame ${showSplit ? 'is-split' : ''} ${dragging ? 'is-dragging' : ''}`}
         style={{
           width: frameW > 0 ? `${frameW}px` : undefined,
           height: frameH > 0 ? `${frameH}px` : undefined,
@@ -135,30 +153,35 @@ export const MinimalStage: React.FC<MinimalStageProps> = ({
           }
         }}
       >
-        <canvas ref={origRef} className="photo-layer" />
+        <div
+          className="photo-zoom-inner"
+          style={{ transform: zoomed ? 'scale(1.85)' : 'scale(1)' }}
+        >
+          <canvas ref={origRef} className="photo-layer" />
 
-        {enhancedCanvas && (
-          <canvas
-            ref={enhRef}
-            className="photo-layer"
-            style={{
-              opacity: isEnhancing ? 0 : 1,
-              clipPath: showSplit ? `inset(0 0 0 ${splitPct}%)` : 'inset(0 0 0 0)',
-            }}
-          />
-        )}
+          {enhancedCanvas && (
+            <canvas
+              ref={enhRef}
+              className="photo-layer"
+              style={{
+                opacity: isEnhancing || holdingOriginal ? 0 : 1,
+                clipPath: showSplit
+                  ? `inset(0 0 0 ${splitPct}%)`
+                  : 'inset(0 0 0 0)',
+              }}
+            />
+          )}
+        </div>
 
-        {/* Iconic Remini / Citrus scanning light sweep while enhancing */}
+        {/* Scanning light sweep while enhancing */}
         {isEnhancing && (
           <div className="scan-overlay">
             <div className="scan-beam" />
-            {enhanceStatus && (
-              <div className="scan-pill">{enhanceStatus}</div>
-            )}
+            {enhanceStatus && <div className="scan-pill">{enhanceStatus}</div>}
           </div>
         )}
 
-        {/* Clean Before / After curtain */}
+        {/* Liquid Glass Before / After curtain */}
         {showSplit && (
           <>
             <div
@@ -167,12 +190,55 @@ export const MinimalStage: React.FC<MinimalStageProps> = ({
               aria-hidden="true"
             >
               <div className="split-handle">
-                <MoveHorizontal size={16} />
+                <MoveHorizontal size={15} />
               </div>
             </div>
-            <span className="corner-tag tag-left">BEFORE</span>
-            <span className="corner-tag tag-right">AFTER</span>
+            <span
+              className="corner-tag tag-left"
+              style={{ opacity: splitPct < 14 ? 0 : 1 }}
+            >
+              BEFORE
+            </span>
+            <span
+              className="corner-tag tag-right tag-after-glow"
+              style={{ opacity: splitPct > 86 ? 0 : 1 }}
+            >
+              AFTER
+            </span>
           </>
+        )}
+
+        {holdingOriginal && (
+          <span className="corner-tag tag-left">ORIGINAL</span>
+        )}
+
+        {/* Quiet Magnific-style micro inspection controls (2x zoom & hold original) */}
+        {enhancedCanvas && !isEnhancing && (
+          <div
+            className="stage-micro-tools"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className={`stage-micro-btn ${holdingOriginal ? 'active' : ''}`}
+              onPointerDown={() => setHoldingOriginal(true)}
+              onPointerUp={() => setHoldingOriginal(false)}
+              onPointerLeave={() => setHoldingOriginal(false)}
+              title="Hold to view original (or hold \)"
+            >
+              <Eye size={13} />
+              <span>Original</span>
+            </button>
+            <button
+              type="button"
+              className={`stage-micro-btn ${zoomed ? 'active' : ''}`}
+              onClick={() => setZoomed((z) => !z)}
+              title={zoomed ? 'Reset zoom' : 'Inspect fine detail at 2×'}
+            >
+              {zoomed ? <ZoomOut size={13} /> : <ZoomIn size={13} />}
+              <span>{zoomed ? '1×' : '2×'}</span>
+            </button>
+          </div>
         )}
       </div>
     </div>

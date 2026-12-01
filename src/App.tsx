@@ -606,61 +606,76 @@ export const App: React.FC = () => {
         }}
       />
 
-      {/* Ultra-Clean Top Bar */}
+      {/* Floating Liquid Glass Top Bar */}
       <header className="minimal-topbar">
-        <button
-          type="button"
-          className="brand-home-btn"
-          onClick={() => {
-            abortRef.current?.abort();
-            setJobs([]);
-            setActiveId(null);
-            setIsEnhancing(false);
-            setErrorMsg(null);
-          }}
-        >
-          <div className="brand-mark remini-mark">
-            <Sparkles size={16} />
-          </div>
-          <span className="brand-name">ImageUP</span>
-        </button>
+        <div className="topbar-inner glass-surface">
+          <button
+            type="button"
+            className="brand-home-btn"
+            onClick={() => {
+              abortRef.current?.abort();
+              setJobs([]);
+              setActiveId(null);
+              setIsEnhancing(false);
+              setErrorMsg(null);
+            }}
+          >
+            <div className="brand-mark remini-mark">
+              <Sparkles size={15} />
+            </div>
+            <span className="brand-name">ImageUP</span>
+          </button>
 
-        <div className="topbar-right">
-          {jobs.length > 0 && (
-            <>
-              {!isBatchSession && (
+          <div className="topbar-right">
+            <button
+              type="button"
+              className={`engine-chip ${willUseCloud && hasCloudKey ? 'cloud' : ''}`}
+              onClick={() => setSettingsOpen(true)}
+              title="Click to configure engine or Cloud Pro AI key"
+            >
+              <span className="engine-chip-dot" />
+              <span>
+                {willUseCloud && hasCloudKey ? 'Cloud Pro AI' : 'Neural WebGL2'}
+              </span>
+            </button>
+
+            {jobs.length > 0 && (
+              <>
+                {!isBatchSession && (
+                  <button
+                    type="button"
+                    className="topbar-pill-btn"
+                    onClick={() => addMoreInputRef.current?.click()}
+                    disabled={isEnhancing}
+                    title="Add more photos to turn into a batch"
+                  >
+                    <Plus size={14} />
+                    <span>Add Batch</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   className="topbar-pill-btn"
-                  onClick={() => addMoreInputRef.current?.click()}
+                  onClick={() => replaceInputRef.current?.click()}
                   disabled={isEnhancing}
-                  title="Add more photos to turn into a batch"
                 >
-                  <Plus size={15} />
-                  <span>Add Batch</span>
+                  <ImagePlus size={14} />
+                  <span>{isBatchSession ? 'New Batch' : 'New Photo'}</span>
                 </button>
-              )}
-              <button
-                type="button"
-                className="topbar-pill-btn"
-                onClick={() => replaceInputRef.current?.click()}
-                disabled={isEnhancing}
-              >
-                <ImagePlus size={15} />
-                <span>{isBatchSession ? 'New Batch' : 'New Photo'}</span>
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            className="topbar-gear-btn"
-            onClick={() => setSettingsOpen(true)}
-            title="Enhancement Settings & Cloud Pro AI"
-            aria-label="Settings"
-          >
-            <Settings size={17} />
-            {hasCloudKey && <span className="gear-dot" />}
-          </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              className="topbar-gear-btn"
+              onClick={() => setSettingsOpen(true)}
+              title="Enhancement Settings & Cloud Pro AI"
+              aria-label="Settings"
+            >
+              <Settings size={16} />
+              {hasCloudKey && <span className="gear-dot" />}
+            </button>
+          </div>
         </div>
       </header>
 
