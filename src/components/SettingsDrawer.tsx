@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Cloud, ExternalLink, KeyRound, Sparkles, X, Zap } from 'lucide-react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { Cloud, ExternalLink, KeyRound, SlidersHorizontal, X, Zap } from 'lucide-react';
 import {
   CLOUD_MODELS,
   CloudModelPreset,
@@ -54,6 +54,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onExportFormatChange,
   onKeyChanged,
 }) => {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const apiKeyInputId = useId();
+  const fidelityId = useId();
+
   const [keyInput, setKeyInput] = useState(() => getSavedProviderKey(provider));
   const [savedFlag, setSavedFlag] = useState(false);
 
@@ -62,7 +66,16 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     setSavedFlag(false);
   }, [provider, open]);
 
-  if (!open) return null;
+  // Sync native <dialog> showModal / close so Escape key, focus trap, and backdrop work natively
+  useEffect(() => {
+    const dlg = dialogRef.current;
+    if (!dlg) return;
+    if (open && !dlg.open) {
+      dlg.showModal();
+    } else if (!open && dlg.open) {
+      dlg.close();
+    }
+  }, [open]);
 
   const envConfigured =
     provider === 'replicate'
@@ -80,31 +93,45 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   };
 
   return (
-    <div className="drawer-backdrop" onClick={onClose}>
-      <div
-        className="drawer-panel"
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Enhancement Settings"
-      >
+    <dialog
+      ref={dialogRef}
+      className="settings-dialog"
+      aria-labelledby="settings-dialog-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onMouseDown={(e) => {
+        // Native backdrop click closes the sheet cleanly without a clickable wrapper div
+        if (e.target === dialogRef.current) {
+          onClose();
+        }
+      }}
+    >
+      <div className="drawer-panel">
         <div className="drawer-header">
           <div>
-            <h2>Enhancement Settings</h2>
-            <p>Optional power controls — hidden to keep the studio 1-click clean.</p>
+            <h2 id="settings-dialog-title">Settings</h2>
+            <p>Engine, Cloud Pro AI key, upscale size, and export format.</p>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close settings">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onClose}
+            aria-label="Close settings"
+          >
             <X size={18} />
           </button>
         </div>
 
         <div className="drawer-body">
           {/* Engine Mode */}
-          <div className="drawer-section">
-            <div className="drawer-label">ENHANCEMENT ENGINE</div>
-            <div className="segmented-control">
+          <section className="drawer-section">
+            <h3 className="drawer-heading">Enhancement engine</h3>
+            <div className="segmented-control" role="group" aria-label="Enhancement engine">
               <button
                 type="button"
+                aria-pressed={enginePref === 'auto'}
                 className={`seg-btn ${enginePref === 'auto' ? 'active' : ''}`}
                 onClick={() => onEnginePrefChange('auto')}
               >
@@ -112,45 +139,48 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </button>
               <button
                 type="button"
+                aria-pressed={enginePref === 'local'}
                 className={`seg-btn ${enginePref === 'local' ? 'active' : ''}`}
                 onClick={() => onEnginePrefChange('local')}
               >
-                Instant GPU
+                Local GPU
               </button>
               <button
                 type="button"
+                aria-pressed={enginePref === 'cloud'}
                 className={`seg-btn ${enginePref === 'cloud' ? 'active' : ''}`}
                 onClick={() => onEnginePrefChange('cloud')}
               >
-                Cloud Pro AI
+                Cloud AI
               </button>
             </div>
             <p className="drawer-help">
               {enginePref === 'auto'
                 ? isCloudReady
                   ? 'Uses Cloud Pro AI automatically when connected.'
-                  : 'Uses free Instant WebGL2 GPU (~15ms). Add a key below to unlock Cloud Pro AI (Topaz / SeedVR2).'
+                  : 'Runs locally with 3×3 NLM denoise and WebGL2 Neural CNN. Add a key below for Cloud Pro AI.'
                 : enginePref === 'local'
-                  ? 'Always runs free 15ms WebGL2 Deconvolution + FSR HD locally.'
-                  : 'Always uses Cloud Pro AI (Replicate / fal.ai) for Remini-grade face recovery.'}
+                  ? 'Always runs locally on your GPU with no uploads.'
+                  : 'Always uses Replicate or fal.ai for Topaz, Crystal, SeedVR2, or CodeFormer.'}
             </p>
-          </div>
+          </section>
 
           {/* Cloud Pro AI Key & Model */}
-          <div className="drawer-section">
+          <section className="drawer-section">
             <div className="drawer-label-row">
-              <span className="drawer-label">
-                <Cloud size={12} /> CLOUD PRO AI (REMINI / TOPAZ GRADE)
-              </span>
+              <h3 className="drawer-heading">
+                <Cloud size={14} aria-hidden="true" />
+                <span>Cloud Pro AI</span>
+              </h3>
               <span className={`drawer-pill ${isCloudReady ? 'ready' : ''}`}>
-                {envConfigured ? 'Env Ready' : savedKey ? 'Connected' : 'Optional'}
+                {envConfigured ? 'From .env' : savedKey ? 'Key saved' : 'Not configured'}
               </span>
             </div>
 
-            <div className="provider-pills" style={{ width: '100%' }}>
+            <div className="provider-pills" role="group" aria-label="Cloud provider">
               <button
                 type="button"
-                style={{ flex: 1 }}
+                aria-pressed={provider === 'replicate'}
                 className={`provider-pill ${provider === 'replicate' ? 'active' : ''}`}
                 onClick={() => onProviderChange('replicate')}
               >
@@ -158,7 +188,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </button>
               <button
                 type="button"
-                style={{ flex: 1 }}
+                aria-pressed={provider === 'fal'}
                 className={`provider-pill ${provider === 'fal' ? 'active' : ''}`}
                 onClick={() => onProviderChange('fal')}
               >
@@ -166,16 +196,18 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </button>
             </div>
 
-            <form className="key-form" style={{ borderTop: 'none', paddingTop: 2 }} onSubmit={handleSaveKey}>
+            <form className="key-form" onSubmit={handleSaveKey}>
+              <label htmlFor={apiKeyInputId} className="field-label">
+                {provider === 'replicate' ? 'Replicate API token' : 'fal.ai API key'}
+              </label>
               <div className="key-form-row">
                 <input
+                  id={apiKeyInputId}
                   type="password"
                   value={keyInput}
                   onChange={(e) => setKeyInput(e.target.value)}
                   placeholder={
-                    provider === 'replicate'
-                      ? 'r8_... (Replicate API token)'
-                      : 'key_id:key_secret (fal.ai key)'
+                    provider === 'replicate' ? 'r8_...' : 'key_id:key_secret'
                   }
                   className="key-input"
                   autoComplete="off"
@@ -194,11 +226,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   target="_blank"
                   rel="noreferrer"
                 >
-                  <KeyRound size={11} />
-                  <span>Get {provider === 'replicate' ? 'Replicate' : 'fal.ai'} API key</span>
-                  <ExternalLink size={11} />
+                  <KeyRound size={12} aria-hidden="true" />
+                  <span>
+                    Get {provider === 'replicate' ? 'Replicate' : 'fal.ai'} key
+                  </span>
+                  <ExternalLink size={11} aria-hidden="true" />
                 </a>
-                <span className="key-hint">Stored locally</span>
+                <span className="key-hint">Saved in browser storage</span>
               </div>
             </form>
 
@@ -207,6 +241,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 <button
                   key={opt.id}
                   type="button"
+                  aria-pressed={cloudModel === opt.id}
                   className={`drawer-model-btn ${cloudModel === opt.id ? 'active' : ''}`}
                   onClick={() => onCloudModelChange(opt.id)}
                 >
@@ -223,31 +258,36 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
 
             <div className="drawer-slider-block">
               <div className="field-row">
-                <span className="field-label">Face Identity Fidelity</span>
+                <label htmlFor={fidelityId} className="field-label">
+                  Face identity fidelity
+                </label>
                 <span className="mono-value">{Math.round(fidelity * 100)}%</span>
               </div>
               <input
+                id={fidelityId}
                 type="range"
                 min={0.2}
                 max={1}
                 step={0.05}
                 value={fidelity}
                 onChange={(e) => onFidelityChange(parseFloat(e.target.value))}
-                className="studio-slider remini-slider"
+                className="studio-slider"
               />
             </div>
-          </div>
+          </section>
 
-          {/* Instant GPU Style */}
-          <div className="drawer-section">
-            <div className="drawer-label">
-              <Zap size={12} /> INSTANT GPU STYLE (NO KEY NEEDED)
-            </div>
-            <div className="drawer-chip-row">
+          {/* Local GPU Style */}
+          <section className="drawer-section">
+            <h3 className="drawer-heading">
+              <Zap size={14} aria-hidden="true" />
+              <span>Local GPU look</span>
+            </h3>
+            <div className="drawer-chip-row" role="group" aria-label="Local GPU look">
               {INSTANT_MODES.filter((m) => m.id !== 'original').map((m) => (
                 <button
                   key={m.id}
                   type="button"
+                  aria-pressed={localMode === m.id}
                   className={`drawer-chip ${localMode === m.id ? 'active' : ''}`}
                   onClick={() => onLocalModeChange(m.id)}
                 >
@@ -255,19 +295,25 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 </button>
               ))}
             </div>
-          </div>
+          </section>
 
-          {/* Resolution & Download Format */}
-          <div className="drawer-section">
-            <div className="drawer-label">
-              <Sparkles size={12} /> OUTPUT QUALITY
-            </div>
+          {/* Output Scale & Download Format */}
+          <section className="drawer-section">
+            <h3 className="drawer-heading">
+              <SlidersHorizontal size={14} aria-hidden="true" />
+              <span>Output</span>
+            </h3>
             <div className="drawer-two-col">
               <div>
-                <div className="drawer-sub-label">Upscale</div>
-                <div className="segmented-control" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                <div className="drawer-sub-label">Upscale factor</div>
+                <div
+                  className="segmented-control segmented-2"
+                  role="group"
+                  aria-label="Upscale factor"
+                >
                   <button
                     type="button"
+                    aria-pressed={upscale === 2}
                     className={`seg-btn ${upscale === 2 ? 'active' : ''}`}
                     onClick={() => onUpscaleChange(2)}
                   >
@@ -275,6 +321,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   </button>
                   <button
                     type="button"
+                    aria-pressed={upscale === 4}
                     className={`seg-btn ${upscale === 4 ? 'active' : ''}`}
                     onClick={() => onUpscaleChange(4)}
                   >
@@ -283,8 +330,12 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 </div>
               </div>
               <div>
-                <div className="drawer-sub-label">Download Format</div>
-                <div className="segmented-control">
+                <div className="drawer-sub-label">File format</div>
+                <div
+                  className="segmented-control"
+                  role="group"
+                  aria-label="Download format"
+                >
                   {(
                     [
                       { v: 'image/jpeg', l: 'JPG' },
@@ -295,6 +346,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     <button
                       key={f.v}
                       type="button"
+                      aria-pressed={exportFormat === f.v}
                       className={`seg-btn ${exportFormat === f.v ? 'active' : ''}`}
                       onClick={() => onExportFormatChange(f.v)}
                     >
@@ -304,9 +356,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 </div>
               </div>
             </div>
-          </div>
+          </section>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 };

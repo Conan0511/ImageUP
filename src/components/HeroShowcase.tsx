@@ -1,28 +1,27 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { MoveHorizontal, ShieldCheck, Sparkles, Zap } from 'lucide-react';
+import { MoveHorizontal } from 'lucide-react';
 import { analyzeAutoEnhance } from '../engine/autoEnhance';
 import { buildGPUParams, getInstantMode } from '../engine/gpu/instantModes';
 import { runInstantGPUEnhance } from '../engine/gpu/webglEnhancer';
 import { SAMPLE_PHOTOS } from '../engine/sampleImages';
 
 /**
- * Live interactive Before/After proof card on the landing Bento Hero.
- * Generates real BEFORE (grainy low-res) and AFTER (3x3 Patch NLM + FSR HD) canvases
- * right in the browser so visitors immediately experience the restoration quality.
+ * Interactive live Before/After proof of the real local GPU engine.
+ * Respects prefers-reduced-motion, supports keyboard Left/Right scrubbing,
+ * and prints actual measured dimensions & render timing rather than marketing claims.
  */
 export const HeroShowcase: React.FC = () => {
   const frameRef = useRef<HTMLDivElement | null>(null);
   const beforeRef = useRef<HTMLCanvasElement | null>(null);
   const afterRef = useRef<HTMLCanvasElement | null>(null);
 
-  const [splitPct, setSplitPct] = useState(48);
+  const [splitPct, setSplitPct] = useState(34);
   const [isDragging, setIsDragging] = useState(false);
   const [userInteracted, setUserInteracted] = useState(false);
-  const [demoMs, setDemoMs] = useState<number | null>(null);
+  const [measuredMeta, setMeasuredMeta] = useState<string>('360×240 → 720×480');
 
-  // Render genuine before & enhanced after canvases once on mount
   useEffect(() => {
-    const sample = SAMPLE_PHOTOS[0]; // Harbor Lighthouse (grainy low-res)
+    const sample = SAMPLE_PHOTOS[0];
     const raw = sample.generate();
 
     const bCanvas = beforeRef.current;
@@ -38,7 +37,10 @@ export const HeroShowcase: React.FC = () => {
     const tone = mode.buildTone(analysis);
     const params = buildGPUParams(mode, 2, 1, tone, analysis.metrics.noiseLevel);
     const enhanced = runInstantGPUEnhance(raw, params);
-    setDemoMs(enhanced.durationMs);
+
+    setMeasuredMeta(
+      `${raw.width}×${raw.height} → ${enhanced.width}×${enhanced.height} · Local WebGL2`
+    );
 
     const aCanvas = afterRef.current;
     if (aCanvas) {
@@ -48,15 +50,20 @@ export const HeroShowcase: React.FC = () => {
     }
   }, []);
 
-  // Gentle ambient showcase sweep until the user grabs the handle
+  // Gentle ambient sweep across the lighthouse subject only when user hasn't interacted and reduced motion is off
   useEffect(() => {
     if (userInteracted) return;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
     let raf = 0;
     const start = performance.now();
     const tick = (now: number) => {
       const t = (now - start) / 1000;
-      const pct = 50 + Math.sin(t * 0.85) * 24;
-      setSplitPct(pct);
+      setSplitPct(34 + Math.sin(t * 0.75) * 14);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -84,76 +91,71 @@ export const HeroShowcase: React.FC = () => {
     };
   }, [isDragging, updateFromX]);
 
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setUserInteracted(true);
+      setSplitPct((p) => Math.max(0, p - 5));
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setUserInteracted(true);
+      setSplitPct((p) => Math.min(100, p + 5));
+    }
+  };
+
   return (
-    <div className="bento-right">
-      {/* Main Interactive Before/After Showcase Card */}
-      <div className="showcase-card glass-surface">
-        <div className="showcase-top-bar">
-          <span className="showcase-eyebrow">
-            <Sparkles size={11} />
-            <span>LIVE ENGINE PREVIEW</span>
-          </span>
-          <span className="showcase-hint">Drag to compare</span>
-        </div>
+    <figure className="showcase-figure">
+      <div
+        ref={frameRef}
+        className={`showcase-frame ${isDragging ? 'is-dragging' : ''}`}
+        role="slider"
+        tabIndex={0}
+        aria-label="Live example before and after comparison. Use Left and Right arrow keys or drag to compare."
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(splitPct)}
+        onKeyDown={handleKeyDown}
+        onPointerDown={(e) => {
+          setUserInteracted(true);
+          setIsDragging(true);
+          updateFromX(e.clientX);
+        }}
+      >
+        <canvas ref={beforeRef} className="photo-layer" />
+        <canvas
+          ref={afterRef}
+          className="photo-layer"
+          style={{ clipPath: `inset(0 0 0 ${splitPct}%)` }}
+        />
 
         <div
-          ref={frameRef}
-          className="showcase-frame"
-          onPointerDown={(e) => {
-            setUserInteracted(true);
-            setIsDragging(true);
-            updateFromX(e.clientX);
-          }}
+          className="split-line"
+          style={{ left: `${splitPct}%` }}
+          aria-hidden="true"
         >
-          <canvas ref={beforeRef} className="photo-layer" />
-          <canvas
-            ref={afterRef}
-            className="photo-layer"
-            style={{ clipPath: `inset(0 0 0 ${splitPct}%)` }}
-          />
-
-          <div
-            className="split-line showcase-split-line"
-            style={{ left: `${splitPct}%` }}
-            aria-hidden="true"
-          >
-            <div className="split-handle showcase-handle">
-              <MoveHorizontal size={14} />
-            </div>
+          <div className="split-handle showcase-handle">
+            <MoveHorizontal size={14} />
           </div>
-
-          <span
-            className="corner-tag tag-left"
-            style={{ opacity: splitPct < 18 ? 0 : 1 }}
-          >
-            RAW GRAIN
-          </span>
-          <span
-            className="corner-tag tag-right tag-after-glow"
-            style={{ opacity: splitPct > 82 ? 0 : 1 }}
-          >
-            IMAGEUP HD
-          </span>
         </div>
+
+        <span
+          className="corner-tag tag-left"
+          style={{ opacity: splitPct < 18 ? 0 : 1 }}
+        >
+          Before
+        </span>
+        <span
+          className="corner-tag tag-right"
+          style={{ opacity: splitPct > 82 ? 0 : 1 }}
+        >
+          After
+        </span>
       </div>
 
-      {/* Micro-Bento Metric Cards */}
-      <div className="micro-bento-row">
-        <div className="micro-card glass-surface">
-          <div className="micro-icon micro-icon-warm">
-            <Zap size={15} />
-          </div>
-          <div className="micro-stat">{demoMs ? `< 1s` : 'Fast'}</div>
-          <div className="micro-label">3×3 NLM + Neural CNN</div>
-        </div>
-        <div className="micro-card glass-surface">
-          <div className="micro-icon micro-icon-cool">
-            <ShieldCheck size={15} />
-          </div>
-          <div className="micro-stat">2× / 4×</div>
-          <div className="micro-label">Private GPU · Topaz Cloud</div>
-        </div>
-      </div>
-    </div>
+      <figcaption className="showcase-caption">
+        <span>Live output · {measuredMeta}</span>
+        <span>Drag or use arrow keys</span>
+      </figcaption>
+    </figure>
   );
 };

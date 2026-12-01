@@ -2,15 +2,18 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import JSZip from 'jszip';
 import {
   AlertCircle,
+  Aperture,
   Check,
+  Cloud,
+  Cpu,
   Download,
+  Focus,
   FolderArchive,
   ImagePlus,
   Loader2,
   Plus,
   RotateCw,
   Settings,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { DropZone, UploadMode } from './components/DropZone';
@@ -320,7 +323,7 @@ export const App: React.FC = () => {
         });
         return {
           canvas: res.canvas,
-          meta: `${res.width} × ${res.height} · ${res.modelName.replace(/ \(.*\)/, '')} · ${(res.durationMs / 1000).toFixed(1)}s`,
+          meta: `${res.width}×${res.height} · ${res.modelName.replace(/ \(.*\)/, '')} · ${(res.durationMs / 1000).toFixed(1)}s`,
         };
       }
 
@@ -378,7 +381,7 @@ export const App: React.FC = () => {
       const elapsed = Math.max(1, Math.round(performance.now() - t0));
       return {
         canvas: finalCanvas,
-        meta: `${finalCanvas.width} × ${finalCanvas.height} HD · ${engineTag} · ${elapsed}ms`,
+        meta: `${finalCanvas.width}×${finalCanvas.height} HD · ${engineTag} · ${elapsed}ms`,
       };
     },
     [willUseCloud, provider, cloudModel, fidelity, upscale, localMode]
@@ -606,9 +609,9 @@ export const App: React.FC = () => {
         }}
       />
 
-      {/* Floating Liquid Glass Top Bar */}
+      {/* Quiet Darkroom Top Bar */}
       <header className="minimal-topbar">
-        <div className="topbar-inner glass-surface">
+        <div className="topbar-inner">
           <button
             type="button"
             className="brand-home-btn"
@@ -620,9 +623,9 @@ export const App: React.FC = () => {
               setErrorMsg(null);
             }}
           >
-            <div className="brand-mark remini-mark">
-              <Sparkles size={15} />
-            </div>
+            <span className="brand-mark" aria-hidden="true">
+              <Aperture size={17} strokeWidth={2.1} />
+            </span>
             <span className="brand-name">ImageUP</span>
           </button>
 
@@ -631,11 +634,15 @@ export const App: React.FC = () => {
               type="button"
               className={`engine-chip ${willUseCloud && hasCloudKey ? 'cloud' : ''}`}
               onClick={() => setSettingsOpen(true)}
-              title="Click to configure engine or Cloud Pro AI key"
+              title="Configure enhancement engine or Cloud Pro AI key"
             >
-              <span className="engine-chip-dot" />
+              {willUseCloud && hasCloudKey ? (
+                <Cloud size={13} aria-hidden="true" />
+              ) : (
+                <Cpu size={13} aria-hidden="true" />
+              )}
               <span>
-                {willUseCloud && hasCloudKey ? 'Cloud Pro AI' : 'Neural WebGL2'}
+                {willUseCloud && hasCloudKey ? 'Cloud Pro AI' : 'Local WebGL2'}
               </span>
             </button>
 
@@ -649,7 +656,7 @@ export const App: React.FC = () => {
                     disabled={isEnhancing}
                     title="Add more photos to turn into a batch"
                   >
-                    <Plus size={14} />
+                    <Plus size={14} aria-hidden="true" />
                     <span>Add Batch</span>
                   </button>
                 )}
@@ -659,7 +666,7 @@ export const App: React.FC = () => {
                   onClick={() => replaceInputRef.current?.click()}
                   disabled={isEnhancing}
                 >
-                  <ImagePlus size={14} />
+                  <ImagePlus size={14} aria-hidden="true" />
                   <span>{isBatchSession ? 'New Batch' : 'New Photo'}</span>
                 </button>
               </>
@@ -672,8 +679,7 @@ export const App: React.FC = () => {
               title="Enhancement Settings & Cloud Pro AI"
               aria-label="Settings"
             >
-              <Settings size={16} />
-              {hasCloudKey && <span className="gear-dot" />}
+              <Settings size={16} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -697,10 +703,10 @@ export const App: React.FC = () => {
             enhanceStatus={enhanceStatus}
           />
 
-          {/* Floating Minimal Bottom Dock */}
+          {/* Quiet Bottom Action Dock */}
           <div className="minimal-dock">
             {errorMsg && (
-              <div className="dock-error">
+              <div className="dock-error" role="alert">
                 <span>{errorMsg}</span>
                 <button
                   type="button"
@@ -708,56 +714,55 @@ export const App: React.FC = () => {
                   onClick={() => setErrorMsg(null)}
                   aria-label="Dismiss error"
                 >
-                  <X size={13} />
+                  <X size={13} aria-hidden="true" />
                 </button>
               </div>
             )}
 
-            {/* Sleek Batch Filmstrip (only shown in Batch mode!) */}
+            {/* Batch Filmstrip (only shown in Batch mode) */}
             {isBatchSession && (
-              <div className="batch-rail" aria-label="Batch Photo Queue">
+              <div className="batch-rail" aria-label="Batch photo queue">
                 <div className="batch-rail-scroll">
                   {jobs.map((job) => (
                     <div
                       key={job.id}
                       className={`batch-tile ${job.id === activeJob.id ? 'active' : ''}`}
-                      onClick={() => setActiveId(job.id)}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') setActiveId(job.id);
-                      }}
-                      title={job.name}
                     >
-                      <img src={job.thumbUrl} alt={job.name} draggable={false} />
+                      <button
+                        type="button"
+                        className="batch-tile-select"
+                        onClick={() => setActiveId(job.id)}
+                        aria-label={`Select ${job.name}`}
+                        aria-current={job.id === activeJob.id ? 'true' : undefined}
+                        title={job.name}
+                      >
+                        <img src={job.thumbUrl} alt="" draggable={false} />
 
-                      {job.status === 'enhancing' && (
-                        <span className="tile-badge tile-badge-busy">
-                          <Loader2 size={11} className="spin-icon" />
-                        </span>
-                      )}
-                      {job.status === 'done' && (
-                        <span className="tile-badge tile-badge-done">
-                          <Check size={10} strokeWidth={3} />
-                        </span>
-                      )}
-                      {job.status === 'error' && (
-                        <span className="tile-badge tile-badge-err">
-                          <AlertCircle size={10} />
-                        </span>
-                      )}
+                        {job.status === 'enhancing' && (
+                          <span className="tile-badge tile-badge-busy" aria-label="Enhancing">
+                            <Loader2 size={11} className="spin-icon" aria-hidden="true" />
+                          </span>
+                        )}
+                        {job.status === 'done' && (
+                          <span className="tile-badge tile-badge-done" aria-label="Enhanced">
+                            <Check size={10} strokeWidth={3} aria-hidden="true" />
+                          </span>
+                        )}
+                        {job.status === 'error' && (
+                          <span className="tile-badge tile-badge-err" aria-label="Error">
+                            <AlertCircle size={10} aria-hidden="true" />
+                          </span>
+                        )}
+                      </button>
 
                       {!isEnhancing && jobs.length > 1 && (
                         <button
                           type="button"
                           className="tile-remove-btn"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleRemoveJob(job.id);
-                          }}
+                          onClick={() => handleRemoveJob(job.id)}
                           aria-label={`Remove ${job.name}`}
                         >
-                          <X size={10} />
+                          <X size={10} aria-hidden="true" />
                         </button>
                       )}
                     </div>
@@ -770,7 +775,7 @@ export const App: React.FC = () => {
                     disabled={isEnhancing}
                     title="Add more photos to batch"
                   >
-                    <Plus size={16} />
+                    <Plus size={15} aria-hidden="true" />
                     <span>Add</span>
                   </button>
                 </div>
@@ -794,7 +799,7 @@ export const App: React.FC = () => {
                   className="btn-dock-secondary"
                   onClick={() => abortRef.current?.abort()}
                 >
-                  <X size={16} />
+                  <X size={16} aria-hidden="true" />
                   <span>Cancel ({enhanceStatus ?? 'Enhancing…'})</span>
                 </button>
               ) : pendingCount > 0 ? (
@@ -806,7 +811,7 @@ export const App: React.FC = () => {
                       onClick={handleDownloadBatchZip}
                       disabled={isZipping}
                     >
-                      <FolderArchive size={16} />
+                      <FolderArchive size={16} aria-hidden="true" />
                       <span>Download {doneCount} ZIP</span>
                     </button>
                   )}
@@ -815,7 +820,7 @@ export const App: React.FC = () => {
                     className="btn-hero-enhance"
                     onClick={() => handleOneClickEnhance(false)}
                   >
-                    <Sparkles size={18} />
+                    <Focus size={17} aria-hidden="true" />
                     <span>
                       {isBatchSession
                         ? doneCount > 0

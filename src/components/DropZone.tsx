@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Image as ImageIcon, ImagePlus, Images, Sparkles, Upload } from 'lucide-react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { Image as ImageIcon, ImagePlus, Images, Upload } from 'lucide-react';
 import { SAMPLE_PHOTOS, SamplePhoto } from '../engine/sampleImages';
 import { HeroShowcase } from './HeroShowcase';
 
@@ -21,6 +21,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
   onSampleBatchSelected,
 }) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const inputId = useId();
   const [isDragOver, setIsDragOver] = useState(false);
   const [sampleThumbs, setSampleThumbs] = useState<Record<string, string>>({});
 
@@ -57,26 +58,20 @@ export const DropZone: React.FC<DropZoneProps> = ({
   const isBatch = uploadMode === 'batch';
 
   return (
-    <div className="bento-landing">
+    <main className="bento-landing">
       <div className="bento-grid">
-        {/* Left Editorial Hero + Upload Studio */}
+        {/* Left: Direct Darkroom Upload Studio */}
         <div className="bento-left">
-          <div className="editorial-eyebrow">
-            <span className="eyebrow-pulse" />
-            <span>NEURAL DENOISE · 2× / 4× HD STUDIO</span>
-          </div>
-
           <h1 className="editorial-title">
-            Bring blurry photos{' '}
-            <em className="editorial-serif">back to life.</em>
+            Sharper photos, <span className="editorial-accent">one click.</span>
           </h1>
 
           <p className="editorial-sub">
-            One-click noise removal, fine-detail recovery, and neural HD upscaling—designed for effortless single shots or full batches.
+            Clean up grain and upscale low-res shots to 2× or 4× HD in your browser.
           </p>
 
-          {/* Clean Single vs Batch Mode Switch */}
-          <div className="mode-switch glass-surface" role="tablist" aria-label="Upload Mode">
+          {/* Single vs Batch Mode Switch */}
+          <div className="mode-switch" role="tablist" aria-label="Upload mode">
             <button
               type="button"
               role="tab"
@@ -84,8 +79,8 @@ export const DropZone: React.FC<DropZoneProps> = ({
               className={`mode-switch-btn ${!isBatch ? 'active' : ''}`}
               onClick={() => onUploadModeChange('single')}
             >
-              <ImageIcon size={14} />
-              <span>Single Photo</span>
+              <ImageIcon size={15} aria-hidden="true" />
+              <span>Single photo</span>
             </button>
             <button
               type="button"
@@ -94,28 +89,24 @@ export const DropZone: React.FC<DropZoneProps> = ({
               className={`mode-switch-btn ${isBatch ? 'active' : ''}`}
               onClick={() => onUploadModeChange('batch')}
             >
-              <Images size={14} />
-              <span>Batch Photos</span>
+              <Images size={15} aria-hidden="true" />
+              <span>Batch photos</span>
             </button>
           </div>
 
-          {/* Liquid Glass Dropzone */}
-          <div
-            className={`hero-dropzone glass-surface ${isDragOver ? 'drag-over' : ''}`}
+          {/* Semantic Drop Target — single real button inside, no nested interactive controls */}
+          <section
+            className={`hero-dropzone ${isDragOver ? 'drag-over' : ''}`}
+            aria-label={isBatch ? 'Drop multiple photos to enhance' : 'Drop a photo to enhance'}
             onDragOver={(e) => {
               e.preventDefault();
               setIsDragOver(true);
             }}
             onDragLeave={() => setIsDragOver(false)}
             onDrop={handleDrop}
-            onClick={() => inputRef.current?.click()}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') inputRef.current?.click();
-            }}
           >
             <input
+              id={inputId}
               ref={inputRef}
               type="file"
               multiple={isBatch}
@@ -138,64 +129,69 @@ export const DropZone: React.FC<DropZoneProps> = ({
             />
 
             <div className="drop-row">
-              <div className="hero-drop-icon">
-                {isBatch ? <Images size={24} /> : <ImagePlus size={24} />}
+              <div className="drop-icon-plain" aria-hidden="true">
+                {isBatch ? <Images size={22} /> : <ImagePlus size={22} />}
               </div>
               <div className="drop-copy">
                 <div className="hero-drop-title">
-                  {isBatch ? 'Drop multiple photos here' : 'Drop a photo here'}
+                  {isBatch ? 'Drop photos here' : 'Drop a photo here'}
                 </div>
                 <div className="hero-drop-sub">
                   {isBatch ? (
-                    'Batch JPG, PNG, WebP · Export all in 1 ZIP'
+                    'JPG, PNG, or WebP — exports as one ZIP'
                   ) : (
                     <>
-                      JPG, PNG or WebP · Paste with <kbd>Ctrl</kbd>+<kbd>V</kbd>
+                      JPG, PNG, or WebP
+                      <span className="desktop-paste-hint">
+                        {' '}· Paste with <kbd>Ctrl</kbd>+<kbd>V</kbd>
+                      </span>
                     </>
                   )}
                 </div>
               </div>
-              <button type="button" className="hero-upload-btn">
-                <Upload size={15} />
-                <span>{isBatch ? 'Select Batch' : 'Upload'}</span>
+              <button
+                type="button"
+                className="hero-upload-btn"
+                onClick={() => inputRef.current?.click()}
+              >
+                <Upload size={15} aria-hidden="true" />
+                <span>{isBatch ? 'Choose files' : 'Choose photo'}</span>
               </button>
             </div>
-          </div>
+          </section>
 
           {/* Try-It Sample Strip */}
           <div className="try-strip">
             <span className="try-label">
-              <Sparkles size={11} />
-              <span>{isBatch ? 'TEST BATCH MODE' : 'TRY A SAMPLE'}</span>
+              {isBatch ? 'Or test with 4 sample photos' : 'Or try a sample photo'}
             </span>
             <div className="try-thumbs">
               {isBatch ? (
                 <button
                   type="button"
-                  className="try-batch-btn glass-surface"
+                  className="try-batch-btn"
                   onClick={() => onSampleBatchSelected(SAMPLE_PHOTOS)}
                 >
-                  <div className="try-batch-stack">
+                  <div className="try-batch-stack" aria-hidden="true">
                     {SAMPLE_PHOTOS.slice(0, 3).map(
                       (s) =>
                         sampleThumbs[s.id] && (
-                          <img key={s.id} src={sampleThumbs[s.id]} alt={s.name} />
+                          <img key={s.id} src={sampleThumbs[s.id]} alt="" />
                         )
                     )}
                   </div>
-                  <span>Try Batch ({SAMPLE_PHOTOS.length} Sample Photos)</span>
+                  <span>Load {SAMPLE_PHOTOS.length} sample photos</span>
                 </button>
               ) : (
                 SAMPLE_PHOTOS.map((sample) => (
                   <button
                     key={sample.id}
                     type="button"
-                    className="try-thumb-btn glass-surface"
+                    className="try-thumb-btn"
                     onClick={() => onSampleSelected(sample)}
-                    title={`Try ${sample.name}`}
                   >
                     {sampleThumbs[sample.id] && (
-                      <img src={sampleThumbs[sample.id]} alt={sample.name} />
+                      <img src={sampleThumbs[sample.id]} alt="" />
                     )}
                     <span>{sample.name.replace(' (Low-Res)', '')}</span>
                   </button>
@@ -205,9 +201,9 @@ export const DropZone: React.FC<DropZoneProps> = ({
           </div>
         </div>
 
-        {/* Right Interactive Live Proof Bento Column */}
+        {/* Right: Live Interactive Before/After Proof */}
         <HeroShowcase />
       </div>
-    </div>
+    </main>
   );
 };

@@ -9,11 +9,8 @@ interface MinimalStageProps {
 }
 
 /**
- * Full-bleed, Liquid Glass Remini / Magnific photo stage.
- * - Pre-enhance: clean centered photo with ambient studio rim.
- * - During enhance: glowing scan beam sweep with frosted status pill.
- * - Post-enhance: draggable Before / After curtain with dynamic edge-fading badges,
- *   subtle 2x detail inspection zoom, and hold-to-view original.
+ * Full-bleed darkroom photo stage with keyboard-accessible Before / After comparison,
+ * 2x detail inspection zoom, and hold-to-view original.
  */
 export const MinimalStage: React.FC<MinimalStageProps> = ({
   originalCanvas,
@@ -100,7 +97,6 @@ export const MinimalStage: React.FC<MinimalStageProps> = ({
     };
   }, [dragging, updateSplit]);
 
-  // Hold backslash key to peek original
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => {
       if (e.key === '\\' && !(e.target instanceof HTMLInputElement)) {
@@ -117,6 +113,17 @@ export const MinimalStage: React.FC<MinimalStageProps> = ({
       window.removeEventListener('keyup', onUp);
     };
   }, []);
+
+  const handleSliderKeyDown = (e: React.KeyboardEvent) => {
+    if (!showSplit) return;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setSplitPct((p) => Math.max(0, p - 5));
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setSplitPct((p) => Math.min(100, p + 5));
+    }
+  };
 
   const aspect =
     originalCanvas.height > 0
@@ -146,6 +153,17 @@ export const MinimalStage: React.FC<MinimalStageProps> = ({
           width: frameW > 0 ? `${frameW}px` : undefined,
           height: frameH > 0 ? `${frameH}px` : undefined,
         }}
+        role={showSplit ? 'slider' : undefined}
+        tabIndex={showSplit ? 0 : undefined}
+        aria-label={
+          showSplit
+            ? 'Before and after comparison. Drag or press Left and Right arrow keys.'
+            : undefined
+        }
+        aria-valuemin={showSplit ? 0 : undefined}
+        aria-valuemax={showSplit ? 100 : undefined}
+        aria-valuenow={showSplit ? Math.round(splitPct) : undefined}
+        onKeyDown={handleSliderKeyDown}
         onPointerDown={(e) => {
           if (showSplit) {
             setDragging(true);
@@ -173,15 +191,13 @@ export const MinimalStage: React.FC<MinimalStageProps> = ({
           )}
         </div>
 
-        {/* Scanning light sweep while enhancing */}
         {isEnhancing && (
-          <div className="scan-overlay">
+          <div className="scan-overlay" role="status" aria-live="polite">
             <div className="scan-beam" />
             {enhanceStatus && <div className="scan-pill">{enhanceStatus}</div>}
           </div>
         )}
 
-        {/* Liquid Glass Before / After curtain */}
         {showSplit && (
           <>
             <div
@@ -197,22 +213,21 @@ export const MinimalStage: React.FC<MinimalStageProps> = ({
               className="corner-tag tag-left"
               style={{ opacity: splitPct < 14 ? 0 : 1 }}
             >
-              BEFORE
+              Before
             </span>
             <span
-              className="corner-tag tag-right tag-after-glow"
+              className="corner-tag tag-right"
               style={{ opacity: splitPct > 86 ? 0 : 1 }}
             >
-              AFTER
+              After
             </span>
           </>
         )}
 
         {holdingOriginal && (
-          <span className="corner-tag tag-left">ORIGINAL</span>
+          <span className="corner-tag tag-left">Original</span>
         )}
 
-        {/* Quiet Magnific-style micro inspection controls (2x zoom & hold original) */}
         {enhancedCanvas && !isEnhancing && (
           <div
             className="stage-micro-tools"
@@ -224,19 +239,30 @@ export const MinimalStage: React.FC<MinimalStageProps> = ({
               onPointerDown={() => setHoldingOriginal(true)}
               onPointerUp={() => setHoldingOriginal(false)}
               onPointerLeave={() => setHoldingOriginal(false)}
+              onKeyDown={(e) => {
+                if (e.key === ' ' || e.key === 'Enter') setHoldingOriginal(true);
+              }}
+              onKeyUp={(e) => {
+                if (e.key === ' ' || e.key === 'Enter') setHoldingOriginal(false);
+              }}
               title="Hold to view original (or hold \)"
             >
-              <Eye size={13} />
+              <Eye size={13} aria-hidden="true" />
               <span>Original</span>
             </button>
             <button
               type="button"
+              aria-pressed={zoomed}
               className={`stage-micro-btn ${zoomed ? 'active' : ''}`}
               onClick={() => setZoomed((z) => !z)}
-              title={zoomed ? 'Reset zoom' : 'Inspect fine detail at 2×'}
+              title={zoomed ? 'Reset zoom to 1×' : 'Inspect fine detail at 2×'}
             >
-              {zoomed ? <ZoomOut size={13} /> : <ZoomIn size={13} />}
-              <span>{zoomed ? '1×' : '2×'}</span>
+              {zoomed ? (
+                <ZoomOut size={13} aria-hidden="true" />
+              ) : (
+                <ZoomIn size={13} aria-hidden="true" />
+              )}
+              <span>{zoomed ? 'Fit' : 'Zoom 2×'}</span>
             </button>
           </div>
         )}
