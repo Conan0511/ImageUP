@@ -124,9 +124,10 @@ export const App: React.FC = () => {
     falConfigured: false,
   });
   const [cloudProvider, setCloudProvider] = useState<CloudProvider>('replicate');
-  const [cloudModel, setCloudModel] = useState<CloudModelPreset>('codeformer');
-  const [faceFidelity, setFaceFidelity] = useState<number>(0.7);
+  const [cloudModel, setCloudModel] = useState<CloudModelPreset>('topaz-pro');
+  const [faceFidelity, setFaceFidelity] = useState<number>(0.75);
   const [cloudUpscale, setCloudUpscale] = useState<2 | 4>(2);
+  const [faceEnhance, setFaceEnhance] = useState<boolean>(true);
   const [backgroundEnhance, setBackgroundEnhance] = useState<boolean>(true);
   const [isCloudRunning, setIsCloudRunning] = useState<boolean>(false);
   const [cloudElapsedSec, setCloudElapsedSec] = useState<number>(0);
@@ -333,6 +334,7 @@ export const App: React.FC = () => {
           model: cloudModel,
           fidelity: faceFidelity,
           upscale: cloudUpscale,
+          faceEnhance,
           backgroundEnhance,
           apiKeyOverride,
           signal: controller.signal,
@@ -362,6 +364,7 @@ export const App: React.FC = () => {
       cloudModel,
       faceFidelity,
       cloudUpscale,
+      faceEnhance,
       backgroundEnhance,
     ]
   );
@@ -827,6 +830,7 @@ export const App: React.FC = () => {
                   model={cloudModel}
                   fidelity={faceFidelity}
                   upscale={cloudUpscale}
+                  faceEnhance={faceEnhance}
                   backgroundEnhance={backgroundEnhance}
                   isRunning={isCloudRunning}
                   elapsedSec={cloudElapsedSec}
@@ -837,6 +841,7 @@ export const App: React.FC = () => {
                   onModelChange={setCloudModel}
                   onFidelityChange={setFaceFidelity}
                   onUpscaleChange={setCloudUpscale}
+                  onFaceEnhanceChange={setFaceEnhance}
                   onBackgroundEnhanceChange={setBackgroundEnhance}
                   onRunRestore={handleRunCloudRestore}
                   onCancel={() => cloudAbortRef.current?.abort()}

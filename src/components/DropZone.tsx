@@ -54,7 +54,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
           Restore blurry faces &amp; photos into crisp HD.
         </h1>
         <p className="welcome-subtitle">
-          Powered by <strong>CodeFormer</strong>, <strong>GFPGAN v1.4</strong> &amp; <strong>Real-ESRGAN</strong> on Replicate / fal.ai cloud GPUs (2–5s), plus an instant free 15ms WebGL2 GPU enhancer built right in.
+          Powered by <strong>Topaz Photo AI</strong>, <strong>Crystal / SeedVR2 Diffusion</strong>, <strong>Recraft Crisp</strong> &amp; <strong>CodeFormer</strong> on Replicate / fal.ai cloud GPUs (2–5s), plus a free instant WebGL2 deconvolution + FSR GPU engine built right in.
         </p>
 
         <div

@@ -1,5 +1,9 @@
 export type CloudProvider = 'replicate' | 'fal';
-export type CloudModelPreset = 'codeformer' | 'face-rescue' | 'ultra-upscale';
+export type CloudModelPreset =
+  | 'topaz-pro'
+  | 'crystal-seedvr'
+  | 'recraft-crisp'
+  | 'codeformer';
 
 export interface CloudStatus {
   replicateConfigured: boolean;
@@ -8,41 +12,83 @@ export interface CloudStatus {
 
 export interface CloudModelOption {
   id: CloudModelPreset;
-  name: string;
+  nameByProvider: Record<CloudProvider, string>;
   badge: string;
-  tagline: string;
-  details: string;
+  detailsByProvider: Record<CloudProvider, string>;
   supportsFidelity: boolean;
+  supportsFaceToggle: boolean;
   supportsBackgroundToggle: boolean;
+  supportsUpscale: boolean;
 }
 
 export const CLOUD_MODELS: CloudModelOption[] = [
   {
-    id: 'codeformer',
-    name: 'Remini Face + HD',
-    badge: 'Flagship',
-    tagline: 'CodeFormer face restoration + Real-ESRGAN background HD',
-    details: 'Restores blurry eyes, skin texture, hair & entire scene in ~2–5s.',
+    id: 'topaz-pro',
+    nameByProvider: {
+      replicate: 'Topaz Photo AI',
+      fal: 'Topaz Photo AI',
+    },
+    badge: 'Best Overall',
+    detailsByProvider: {
+      replicate:
+        'Commercial industry standard — natural face recovery + Low-Res V2 photo restoration (beats Remini on face realism).',
+      fal: 'Topaz Labs Low-Res V2 restoration with dedicated face enhancement — razor-sharp & faithful to identity.',
+    },
     supportsFidelity: true,
+    supportsFaceToggle: true,
+    supportsBackgroundToggle: false,
+    supportsUpscale: true,
+  },
+  {
+    id: 'crystal-seedvr',
+    nameByProvider: {
+      replicate: 'Crystal Portrait HD',
+      fal: 'SeedVR2 Diffusion',
+    },
+    badge: 'Next-Gen AI',
+    detailsByProvider: {
+      replicate:
+        'Next-gen portrait & skin texture upscaler — preserves real skin pores & eyelashes with zero plastic look.',
+      fal: 'ByteDance SeedVR2 Diffusion Transformer — SOTA 2025/2026 micro-texture, hair & compression artifact restoration.',
+    },
+    supportsFidelity: true,
+    supportsFaceToggle: false,
+    supportsBackgroundToggle: false,
+    supportsUpscale: true,
+  },
+  {
+    id: 'recraft-crisp',
+    nameByProvider: {
+      replicate: 'Recraft Crisp HD',
+      fal: 'Recraft Crisp HD',
+    },
+    badge: 'Citrus Speed',
+    detailsByProvider: {
+      replicate:
+        'Ultra-fast, flat ~$0.004/photo — clean, true-to-source sharpness without AI hallucination.',
+      fal: 'Ultra-fast, flat ~$0.004/photo — clean Citrus-style sharpness for everyday photos & text.',
+    },
+    supportsFidelity: false,
+    supportsFaceToggle: false,
+    supportsBackgroundToggle: false,
+    supportsUpscale: false,
+  },
+  {
+    id: 'codeformer',
+    nameByProvider: {
+      replicate: 'CodeFormer Face Rescue',
+      fal: 'CodeFormer Face Rescue',
+    },
+    badge: 'Extreme Blur',
+    detailsByProvider: {
+      replicate:
+        'Classic Remini-style blind face reconstruction + Real-ESRGAN background for heavily blurred or old family photos.',
+      fal: 'Classic Remini-style blind face reconstruction + Real-ESRGAN background for severely degraded portraits.',
+    },
+    supportsFidelity: true,
+    supportsFaceToggle: false,
     supportsBackgroundToggle: true,
-  },
-  {
-    id: 'face-rescue',
-    name: 'Portrait Rescue',
-    badge: 'Natural',
-    tagline: 'GFPGAN v1.4 / Face Enhancer for soft portraits & old selfies',
-    details: 'Fast natural facial recovery while keeping authentic expression.',
-    supportsFidelity: false,
-    supportsBackgroundToggle: false,
-  },
-  {
-    id: 'ultra-upscale',
-    name: 'Ultra HD + Faces',
-    badge: 'Max Detail',
-    tagline: 'Real-ESRGAN / AuraSR v2 full-photo super-resolution',
-    details: 'Crisp scenery, text, architecture & clothing with face cleanup.',
-    supportsFidelity: false,
-    supportsBackgroundToggle: false,
+    supportsUpscale: true,
   },
 ];
 
@@ -74,7 +120,7 @@ export function saveProviderKey(provider: CloudProvider, key: string): void {
       localStorage.removeItem(`${STORAGE_KEY_PREFIX}${provider}`);
     }
   } catch {
-    // Ignore storage quota / private mode errors
+    // Ignore storage errors
   }
 }
 
@@ -124,6 +170,7 @@ export async function runCloudReminiEnhance(params: {
   model: CloudModelPreset;
   fidelity: number;
   upscale: 2 | 4;
+  faceEnhance: boolean;
   backgroundEnhance: boolean;
   apiKeyOverride?: string;
   signal?: AbortSignal;
@@ -148,8 +195,8 @@ export async function runCloudReminiEnhance(params: {
       imageDataUri,
       fidelity: params.fidelity,
       upscale: params.upscale,
+      faceEnhance: params.faceEnhance,
       backgroundEnhance: params.backgroundEnhance,
-      faceUpsample: true,
     }),
   });
 

@@ -27,6 +27,7 @@ interface ReminiCloudPanelProps {
   model: CloudModelPreset;
   fidelity: number;
   upscale: 2 | 4;
+  faceEnhance: boolean;
   backgroundEnhance: boolean;
   isRunning: boolean;
   elapsedSec: number;
@@ -37,6 +38,7 @@ interface ReminiCloudPanelProps {
   onModelChange: (m: CloudModelPreset) => void;
   onFidelityChange: (v: number) => void;
   onUpscaleChange: (u: 2 | 4) => void;
+  onFaceEnhanceChange: (b: boolean) => void;
   onBackgroundEnhanceChange: (b: boolean) => void;
   onRunRestore: (apiKeyOverride?: string) => void;
   onCancel: () => void;
@@ -52,6 +54,7 @@ export const ReminiCloudPanel: React.FC<ReminiCloudPanelProps> = ({
   model,
   fidelity,
   upscale,
+  faceEnhance,
   backgroundEnhance,
   isRunning,
   elapsedSec,
@@ -62,6 +65,7 @@ export const ReminiCloudPanel: React.FC<ReminiCloudPanelProps> = ({
   onModelChange,
   onFidelityChange,
   onUpscaleChange,
+  onFaceEnhanceChange,
   onBackgroundEnhanceChange,
   onRunRestore,
   onCancel,
@@ -145,7 +149,7 @@ export const ReminiCloudPanel: React.FC<ReminiCloudPanelProps> = ({
           <span>
             {isConnected
               ? `Cloud GPU Ready (${provider === 'replicate' ? 'Replicate' : 'fal.ai'} · ~2–5s)`
-              : `Connect ${provider === 'replicate' ? 'Replicate' : 'fal.ai'} key for 2–5s Remini Face AI`}
+              : `Connect ${provider === 'replicate' ? 'Replicate' : 'fal.ai'} key for Topaz / SeedVR2 / Crystal AI`}
           </span>
         </div>
 
@@ -215,7 +219,7 @@ export const ReminiCloudPanel: React.FC<ReminiCloudPanelProps> = ({
           </div>
           <div className="ai-result-actions">
             <span className="ai-result-hint">
-              Drag the split slider to inspect restored faces
+              Drag the split slider to inspect restored detail
             </span>
             <button
               type="button"
@@ -229,10 +233,10 @@ export const ReminiCloudPanel: React.FC<ReminiCloudPanelProps> = ({
         </div>
       )}
 
-      {/* Remini Restoration Model Cards */}
+      {/* 2025-2026 State-of-the-Art Restoration Models */}
       <div>
         <div className="section-label" style={{ marginBottom: 8 }}>
-          REMINI RESTORATION MODE
+          2026 PRO AI MODELS (REMINI / CITRUS GRADE)
         </div>
         <div className="ai-model-list">
           {CLOUD_MODELS.map((opt) => {
@@ -246,21 +250,23 @@ export const ReminiCloudPanel: React.FC<ReminiCloudPanelProps> = ({
                 onClick={() => onModelChange(opt.id)}
               >
                 <div className="ai-model-head">
-                  <span className="ai-model-name">{opt.name}</span>
+                  <span className="ai-model-name">
+                    {opt.nameByProvider[provider]}
+                  </span>
                   <span className="remini-badge">{opt.badge}</span>
                 </div>
-                <p className="ai-model-desc">{opt.details}</p>
+                <p className="ai-model-desc">{opt.detailsByProvider[provider]}</p>
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* Face Fidelity Slider (CodeFormer) */}
+      {/* Fidelity vs Creativity Slider */}
       {selectedModelDef.supportsFidelity && (
         <div className="strength-card">
           <div className="field-row">
-            <span className="strength-label">Face Fidelity (Identity)</span>
+            <span className="strength-label">Face Identity Fidelity</span>
             <span className="mono-value">{Math.round(fidelity * 100)}%</span>
           </div>
           <input
@@ -271,60 +277,81 @@ export const ReminiCloudPanel: React.FC<ReminiCloudPanelProps> = ({
             value={fidelity}
             disabled={isRunning}
             onChange={(e) => onFidelityChange(parseFloat(e.target.value))}
-            onDoubleClick={() => onFidelityChange(0.7)}
+            onDoubleClick={() => onFidelityChange(0.75)}
             className="studio-slider remini-slider"
-            aria-label="Face Fidelity"
+            aria-label="Face Identity Fidelity"
           />
           <div className="fidelity-labels">
-            <span>Max Detail</span>
-            <span>Natural (70%)</span>
+            <span>More Detail</span>
+            <span>Natural (75%)</span>
             <span>Exact Match</span>
           </div>
         </div>
       )}
 
-      {/* Upscale Factor + Background Enhance */}
-      <div className="remini-options-card">
-        <div className="field-row" style={{ marginBottom: 8 }}>
-          <span className="strength-label">Output Resolution</span>
-          <span className="mono-value">
-            {outW} × {outH} px
-          </span>
-        </div>
-        <div className="resolution-grid">
-          <button
-            type="button"
-            disabled={isRunning}
-            className={`ai-scale-btn remini-scale ${upscale === 2 ? 'active' : ''}`}
-            onClick={() => onUpscaleChange(2)}
-          >
-            <span className="ai-scale-title">2× HD</span>
-            <span className="ai-scale-sub">Fastest</span>
-          </button>
-          <button
-            type="button"
-            disabled={isRunning}
-            className={`ai-scale-btn remini-scale ${upscale === 4 ? 'active' : ''}`}
-            onClick={() => onUpscaleChange(4)}
-          >
-            <span className="ai-scale-title">4× Ultra HD</span>
-            <span className="ai-scale-sub">Max crispness</span>
-          </button>
-        </div>
+      {/* Resolution + Face/Background Toggles */}
+      {(selectedModelDef.supportsUpscale ||
+        selectedModelDef.supportsFaceToggle ||
+        selectedModelDef.supportsBackgroundToggle) && (
+        <div className="remini-options-card">
+          {selectedModelDef.supportsUpscale && (
+            <>
+              <div className="field-row" style={{ marginBottom: 8 }}>
+                <span className="strength-label">Output Resolution</span>
+                <span className="mono-value">
+                  {outW} × {outH} px
+                </span>
+              </div>
+              <div className="resolution-grid">
+                <button
+                  type="button"
+                  disabled={isRunning}
+                  className={`ai-scale-btn remini-scale ${upscale === 2 ? 'active' : ''}`}
+                  onClick={() => onUpscaleChange(2)}
+                >
+                  <span className="ai-scale-title">2× HD</span>
+                  <span className="ai-scale-sub">Fastest</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isRunning}
+                  className={`ai-scale-btn remini-scale ${upscale === 4 ? 'active' : ''}`}
+                  onClick={() => onUpscaleChange(4)}
+                >
+                  <span className="ai-scale-title">4× Ultra HD</span>
+                  <span className="ai-scale-sub">Max crispness</span>
+                </button>
+              </div>
+            </>
+          )}
 
-        {selectedModelDef.supportsBackgroundToggle && (
-          <label className="bg-enhance-row">
-            <span>Enhance Background (Real-ESRGAN)</span>
-            <input
-              type="checkbox"
-              checked={backgroundEnhance}
-              disabled={isRunning}
-              onChange={(e) => onBackgroundEnhanceChange(e.target.checked)}
-              className="toggle-switch"
-            />
-          </label>
-        )}
-      </div>
+          {selectedModelDef.supportsFaceToggle && (
+            <label className="bg-enhance-row">
+              <span>Dedicated Face Recovery (Natural Skin)</span>
+              <input
+                type="checkbox"
+                checked={faceEnhance}
+                disabled={isRunning}
+                onChange={(e) => onFaceEnhanceChange(e.target.checked)}
+                className="toggle-switch"
+              />
+            </label>
+          )}
+
+          {selectedModelDef.supportsBackgroundToggle && (
+            <label className="bg-enhance-row">
+              <span>Enhance Background (Real-ESRGAN)</span>
+              <input
+                type="checkbox"
+                checked={backgroundEnhance}
+                disabled={isRunning}
+                onChange={(e) => onBackgroundEnhanceChange(e.target.checked)}
+                className="toggle-switch"
+              />
+            </label>
+          )}
+        </div>
+      )}
 
       {/* Primary Remini Restore CTA */}
       {isRunning ? (
@@ -332,7 +359,9 @@ export const ReminiCloudPanel: React.FC<ReminiCloudPanelProps> = ({
           <div className="ai-progress-head">
             <span className="ai-progress-status">
               <Loader2 size={14} className="spin-icon remini-spin" />
-              <span>Restoring faces &amp; detail on Cloud GPU…</span>
+              <span>
+                Running {selectedModelDef.nameByProvider[provider]}…
+              </span>
             </span>
             <span className="mono-value">{elapsedSec.toFixed(1)}s</span>
           </div>
@@ -340,7 +369,7 @@ export const ReminiCloudPanel: React.FC<ReminiCloudPanelProps> = ({
             <div className="remini-indeterminate-bar" />
           </div>
           <div className="ai-progress-foot">
-            <span>Powered by {provider === 'replicate' ? 'Replicate' : 'fal.ai'} GPU</span>
+            <span>{provider === 'replicate' ? 'Replicate' : 'fal.ai'} Cloud GPU</span>
             <button type="button" className="ai-cancel-btn" onClick={onCancel}>
               <XCircle size={13} />
               <span>Cancel</span>
@@ -361,7 +390,9 @@ export const ReminiCloudPanel: React.FC<ReminiCloudPanelProps> = ({
         >
           <Sparkles size={15} />
           <span>
-            {cloudResult ? 'Re-Run Remini Face Restore' : 'Restore Face & Photo'}
+            {cloudResult
+              ? `Re-Run ${selectedModelDef.nameByProvider[provider]}`
+              : `Enhance with ${selectedModelDef.nameByProvider[provider]}`}
           </span>
         </button>
       )}
@@ -371,7 +402,7 @@ export const ReminiCloudPanel: React.FC<ReminiCloudPanelProps> = ({
       <div className="ai-footnote">
         <Cloud size={13} />
         <span>
-          Runs <strong>CodeFormer / GFPGAN + Real-ESRGAN</strong> on cloud GPUs in ~2–5s. No API key yet? Use the free <strong>1-Tap GPU</strong> tab for instant ~15ms local enhancement.
+          Uses <strong>Topaz Photo AI</strong>, <strong>Crystal / SeedVR2 Diffusion</strong>, <strong>Recraft Crisp</strong> &amp; <strong>CodeFormer</strong> — the exact modern models that match or beat Remini &amp; Citrus.
         </span>
       </div>
     </div>

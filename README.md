@@ -1,35 +1,28 @@
-# ImageUP — Remini-Style AI Face & Photo Enhancer
+# ImageUP — Remini & Citrus-Grade AI Photo Enhancer
 
-A sleek web application for **Remini-style AI face & photo restoration** powered by **Cloud GPUs (Replicate & fal.ai)** alongside an **instant 15ms WebGL2 GPU enhancer** built directly into the browser.
+A web application combining **2025–2026 state-of-the-art Cloud GPU restoration models** (Replicate & fal.ai) with a **free instant WebGL2 GPU optical deconvolution + FSR enhancer** directly in the browser.
 
-## Features
+## 2026 Pro AI Models (Cloud GPU — 2–5s)
 
-- **Remini AI Face & Photo Restoration (Cloud GPU — 2–5s):**
-  - **CodeFormer (Flagship):** Restores blurry eyes, skin texture, hair, and full backgrounds (via Real-ESRGAN) with an adjustable **Face Fidelity** slider (`10%–100%`) so portraits stay natural and authentic.
-  - **GFPGAN v1.4 / Face Enhancement:** Fast, natural portrait and selfie rescue.
-  - **Real-ESRGAN / AuraSR v2:** Full-scene 2× and 4× HD super-resolution with face cleanup.
-  - Supports both **Replicate** and **fal.ai** through a secure server-side API proxy (`/api/enhance`) with zero CORS issues.
-- **Instant 1-Tap WebGL2 GPU Engine (~15ms, Free & Offline):**
-  - Edge-preserving **Joint Bilateral Denoise & De-Blocking**
-  - **AMD FidelityFX FSR 1.0 EASU** 12-tap edge-adaptive upscaling (`1×`, `2× HD`, `4× Ultra`)
-  - **AMD FidelityFX RCAS** halo-free contrast-adaptive unblur + auto histogram tone/white balance
-- **Studio Workflow:**
-  - Interactive **Before / After** split comparison slider, **Hold Original** (`\` key), and zoom controls
-  - Live **RGB & Luminance Histogram**
-  - Multi-photo **Batch Filmstrip** with **Save All** export
-  - Full manual **Light, Color, Detail & Atmosphere** sliders + Undo/Redo (`Ctrl+Z` / `Ctrl+Shift+Z`)
+| Mode | Replicate Model | fal.ai Model | Best For |
+| :--- | :--- | :--- | :--- |
+| **Topaz Photo AI** | `topazlabs/image-upscale` (`Low Resolution V2` + Face Recovery) | `fal-ai/topaz/upscale/image` | Commercial #1 all-rounder; beats Remini on natural facial realism |
+| **Next-Gen Diffusion / Portrait** | `philz1337x/crystal-upscaler` | `fal-ai/seedvr/upscale/image` (ByteDance SeedVR2 DiT) | Authentic skin pores, hair, fabric micro-texture with zero plastic look |
+| **Recraft Crisp HD** | `recraft-ai/recraft-crisp-upscale` | `fal-ai/recraft/upscale/crisp` | Fast Citrus-style clean sharpness (~$0.004 flat/photo) |
+| **CodeFormer Face Rescue** | `sczhou/codeformer` | `fal-ai/codeformer` | Severely blurred or vintage family portraits with identity fidelity slider |
+
+## Free Instant WebGL2 GPU Engine (~15–25ms, No API Key Required)
+
+1. **Joint Bilateral Edge-Preserving Denoise & De-Blocking**
+2. **2-Iteration Damped Richardson-Lucy Optical Deconvolution** (inverts soft lens blur on GPU)
+3. **AMD FidelityFX FSR 1.0 EASU** (12-tap directional edge-adaptive 2× / 4× upscaling)
+4. **AMD FidelityFX RCAS + Dual-Scale Local Contrast (Retinex clarity) + Auto Tone**
 
 ## Quick Start
 
 ```bash
 npm install
 cp .env.example .env
-# Optional: add REPLICATE_API_TOKEN or FAL_KEY in .env (or paste your key inside the app UI)
+# Add REPLICATE_API_TOKEN or FAL_KEY in .env (or paste directly inside the Remini AI panel)
 npm run dev
 ```
-
-## Cloud GPU API Setup
-
-1. Get an API key from [Replicate](https://replicate.com/account/api-tokens) (`REPLICATE_API_TOKEN`) or [fal.ai](https://fal.ai/dashboard/keys) (`FAL_KEY`).
-2. Add it to `.env` (never committed to git) **or** click **Add Key** inside the **Remini AI** panel in the app.
-3. Without an API key, the **1-Tap GPU** (~15ms WebGL2) and **Adjust** tabs still work completely free and offline.
