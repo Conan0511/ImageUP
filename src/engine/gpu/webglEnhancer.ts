@@ -39,17 +39,19 @@ void main() {
 `;
 
 /**
- * Pass 1 (Cascaded Circular SmartDeNoise in YCbCr — inspired by BrutPitt/glslSmartDeNoise):
- * - Uses a true isotropic circular kernel (pt = sqrt(r^2 - dx^2)) to eliminate boxy artifacts.
- * - Separates YCbCr so chroma noise blotches vanish cleanly while luma edges & fine details stay crisp.
+ * Pass 1: 3x3 Patch-Similarity Non-Local Means (NLM) in YCbCr.
+ * Why NLM preserves fine details far better than standard bilateral filtering:
+ * - Compares entire 3x3 structural patches across a 5x5 search window instead of single pixels.
+ * - Flat noisy skies/skin have matching patches -> random grain cancels out cleanly.
+ * - Thin 1-2px details (hair, eyelashes, text, water ripples) ONLY match similar structure ->
+ *   fine micro-detail stays razor-sharp instead of turning waxy or blurred!
+ * - Chroma (Cb/Cr) uses wider smoothing to wipe color noise completely with zero luma loss.
  */
 const DENOISE_FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D uTex;
 uniform vec2 uTexelSize;
 uniform float uDenoise;
-uniform int uRadius; // 3 on pass 1 (circular r=3), 2 on pass 2 (tightened circular r=2)
-uniform float uSigmaScale; // 1.0 on pass 1, 0.72 on pass 2 to preserve delicate textures
 in vec2 vUv;
 out vec4 fragColor;
 
@@ -67,6 +69,11 @@ vec3 ycbcrToRgb(vec3 ycc) {
   return clamp(vec3(r, g, b), 0.0, 1.0);
 }
 
+float lumaAt(vec2 uv) {
+  vec3 c = texture(uTex, uv).rgb;
+  return 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
+}
+
 void main() {
   vec4 center = texture(uTex, vUv);
   if (uDenoise <= 0.005) {
@@ -76,43 +83,62 @@ void main() {
 
   vec3 cYcc = rgbToYcbcr(center.rgb);
 
-  // BrutPitt glslSmartDeNoise circular Gaussian-bilateral math in YCbCr
-  float rad = float(uRadius);
-  float radQ = rad * rad;
-  float sigmaY = mix(0.042, 0.165, uDenoise) * uSigmaScale;
-  float sigmaC = sigmaY * 2.25;
-  float invTwoSigYSq = 0.5 / (sigmaY * sigmaY);
+  // Sample center 3x3 luminance patch (9 taps) once
+  float cp[9];
+  int k = 0;
+  for (int py = -1; py <= 1; py++) {
+    for (int px = -1; px <= 1; px++) {
+      cp[k++] = lumaAt(vUv + vec2(float(px), float(py)) * uTexelSize);
+    }
+  }
+
+  // Tight noise-calibrated NLM filter parameter h (much tighter than bilateral so fine detail survives!)
+  float hY = mix(0.018, 0.072, uDenoise);
+  float invHSq = 1.0 / (hY * hY);
+  float sigmaC = mix(0.055, 0.18, uDenoise);
   float invTwoSigCSq = 0.5 / (sigmaC * sigmaC);
-  float sigmaS = max(1.0, rad * 0.78);
-  float invTwoSigSSq = 0.5 / (sigmaS * sigmaS);
 
-  float ySum = cYcc.x;
-  float yWSum = 1.0;
-  vec2 cSum = cYcc.yz;
-  float cWSum = 1.0;
+  float ySum = cYcc.x * 0.45;
+  float yWSum = 0.45;
+  vec2 cSum = cYcc.yz * 0.5;
+  float cWSum = 0.5;
 
-  for (int dx = -3; dx <= 3; dx++) {
-    float fdx = float(dx);
-    if (abs(fdx) > rad) continue;
-    float maxY = floor(sqrt(max(0.0, radQ - fdx * fdx)));
-    for (int dy = -3; dy <= 3; dy++) {
-      float fdy = float(dy);
-      if (abs(fdy) > maxY || (dx == 0 && dy == 0)) continue;
+  // 5x5 search window comparing 3x3 patches (24 candidate neighbors)
+  for (int sy = -2; sy <= 2; sy++) {
+    for (int sx = -2; sx <= 2; sx++) {
+      if (sx == 0 && sy == 0) continue;
 
-      vec2 offset = vec2(fdx, fdy) * uTexelSize;
-      vec3 sYcc = rgbToYcbcr(texture(uTex, vUv + offset).rgb);
+      vec2 qUv = vUv + vec2(float(sx), float(sy)) * uTexelSize;
+      vec3 qYcc = rgbToYcbcr(texture(uTex, qUv).rgb);
 
-      float dY = sYcc.x - cYcc.x;
-      vec2 dC = sYcc.yz - cYcc.yz;
-      float dS2 = fdx * fdx + fdy * fdy;
-      float wSpatial = exp(-dS2 * invTwoSigSSq);
+      // Compute normalized squared L2 distance between 3x3 luminance patches
+      // (using 5-tap cross + 4 corners weighted by Gaussian patch kernel)
+      float patchDistSq = 0.0;
+      float d0 = lumaAt(qUv + vec2(-1.0, -1.0) * uTexelSize) - cp[0];
+      float d1 = lumaAt(qUv + vec2( 0.0, -1.0) * uTexelSize) - cp[1];
+      float d2 = lumaAt(qUv + vec2( 1.0, -1.0) * uTexelSize) - cp[2];
+      float d3 = lumaAt(qUv + vec2(-1.0,  0.0) * uTexelSize) - cp[3];
+      float d4 = qYcc.x - cp[4];
+      float d5 = lumaAt(qUv + vec2( 1.0,  0.0) * uTexelSize) - cp[5];
+      float d6 = lumaAt(qUv + vec2(-1.0,  1.0) * uTexelSize) - cp[6];
+      float d7 = lumaAt(qUv + vec2( 0.0,  1.0) * uTexelSize) - cp[7];
+      float d8 = lumaAt(qUv + vec2( 1.0,  1.0) * uTexelSize) - cp[8];
 
-      float wY = wSpatial * exp(-(dY * dY) * invTwoSigYSq - dot(dC, dC) * (invTwoSigCSq * 0.5));
-      ySum += sYcc.x * wY;
+      patchDistSq =
+        (d4 * d4) * 0.24 +
+        (d1 * d1 + d3 * d3 + d5 * d5 + d7 * d7) * 0.12 +
+        (d0 * d0 + d2 * d2 + d6 * d6 + d8 * d8) * 0.07;
+
+      float spatialW = exp(-float(sx * sx + sy * sy) * 0.12);
+      float wY = spatialW * exp(-patchDistSq * invHSq);
+
+      ySum += qYcc.x * wY;
       yWSum += wY;
 
-      float wC = wSpatial * exp(-(dY * dY) * (invTwoSigYSq * 0.65) - dot(dC, dC) * invTwoSigCSq);
-      cSum += sYcc.yz * wC;
+      // Chroma denoising cleans color speckles aggressively while respecting luma patch boundaries
+      vec2 dC = qYcc.yz - cYcc.yz;
+      float wC = spatialW * exp(-patchDistSq * (invHSq * 0.45) - dot(dC, dC) * invTwoSigCSq);
+      cSum += qYcc.yz * wC;
       cWSum += wC;
     }
   }
@@ -120,7 +146,7 @@ void main() {
   vec3 cleanYcc = vec3(ySum / yWSum, cSum / cWSum);
   vec3 cleanRgb = ycbcrToRgb(cleanYcc);
 
-  float blendAmt = smoothstep(0.0, 0.25, uDenoise);
+  float blendAmt = smoothstep(0.0, 0.22, uDenoise);
   fragColor = vec4(mix(center.rgb, cleanRgb, blendAmt), center.a);
 }
 `;
@@ -379,9 +405,9 @@ float sobelEdge(vec2 uv, vec2 ts) {
 vec3 applyEdgeGatedRCAS(vec3 center, vec2 uv, vec2 ts, float amount) {
   if (amount <= 0.005) return center;
 
-  // Protect flat/smooth surfaces completely from grain amplification
-  float edge = sobelEdge(uv, ts * 1.5);
-  float edgeMask = smoothstep(0.035, 0.13, edge);
+  // Protect flat/smooth surfaces from grain while letting fine textures (hair/ripples/eyes) sharpen crisply
+  float edge = sobelEdge(uv, ts * 1.25);
+  float edgeMask = smoothstep(0.016, 0.068, edge);
   if (edgeMask <= 0.001) return center;
 
   vec3 n = texture(uTex, uv + vec2( 0.0, -ts.y)).rgb;
@@ -407,15 +433,18 @@ void main() {
   vec4 rawSample = texture(uTex, vUv);
   vec3 rgb = applyEdgeGatedRCAS(rawSample.rgb, vUv, uTexelSize, uUnblur);
 
-  // Wide Retinex-style local contrast (large radius avoids amplifying micro-grain)
+  // Dual-Scale Texture + Macro Local Contrast (restores crisp fine detail + DSLR depth without noise)
   if (uClarity > 0.005) {
-    vec3 blurWide = sampleRingBlur(vUv, uTexelSize * 14.0);
+    vec3 blurFine = sampleRingBlur(vUv, uTexelSize * 3.0);
+    vec3 blurWide = sampleRingBlur(vUv, uTexelSize * 12.0);
     float lum = getLuma(rgb);
+    float fineDelta = lum - getLuma(blurFine);
     float wideDelta = lum - getLuma(blurWide);
-    // Only boost macro structure differences > 0.015 so smooth skies stay spotless
-    float macroGate = smoothstep(0.012, 0.06, abs(wideDelta));
+    float fineGate = smoothstep(0.014, 0.055, abs(fineDelta));
+    float macroGate = smoothstep(0.010, 0.05, abs(wideDelta));
     float midMask = 4.0 * lum * (1.0 - lum);
-    rgb = clamp(rgb + vec3(wideDelta * uClarity * 0.68 * midMask * macroGate), 0.0, 1.0);
+    float boost = (fineDelta * 0.50 * fineGate + wideDelta * 0.50 * macroGate) * uClarity * 0.78 * midMask;
+    rgb = clamp(rgb + vec3(boost), 0.0, 1.0);
   }
 
   // Exposure + White Balance
@@ -594,35 +623,25 @@ class WebGL2PhotoEngine {
       let curW = srcW;
       let curH = srcH;
 
-      // Pass 1: Two-Pass Cascaded Circular YCbCr SmartDeNoise (r=3 -> tightened r=2)
+      // Pass 1: 3x3 Patch-Similarity Non-Local Means (NLM) YCbCr Denoise
+      // Preserves fine 1-2px structures (hair, eyes, ripples, text) while wiping random grain!
       if (params.denoise > 0.005) {
-        const passesCfg: { radius: number; sigmaScale: number }[] =
-          params.denoise > 0.25
-            ? [
-                { radius: 3, sigmaScale: 1.0 },
-                { radius: 2, sigmaScale: 0.72 },
-              ]
-            : [{ radius: 2, sigmaScale: 0.9 }];
-        for (const cfg of passesCfg) {
-          const texDenoise = this.createTexture(curW, curH);
-          const fboDenoise = this.createFBO(texDenoise);
-          textures.push(texDenoise);
-          fbos.push(fboDenoise);
+        const texDenoise = this.createTexture(curW, curH);
+        const fboDenoise = this.createFBO(texDenoise);
+        textures.push(texDenoise);
+        fbos.push(fboDenoise);
 
-          gl.bindFramebuffer(gl.FRAMEBUFFER, fboDenoise);
-          gl.viewport(0, 0, curW, curH);
-          gl.useProgram(this.progDenoise);
-          gl.activeTexture(gl.TEXTURE0);
-          gl.bindTexture(gl.TEXTURE_2D, currentTex);
-          gl.uniform1i(gl.getUniformLocation(this.progDenoise, 'uTex'), 0);
-          gl.uniform2f(gl.getUniformLocation(this.progDenoise, 'uTexelSize'), 1 / curW, 1 / curH);
-          gl.uniform1f(gl.getUniformLocation(this.progDenoise, 'uDenoise'), params.denoise);
-          gl.uniform1i(gl.getUniformLocation(this.progDenoise, 'uRadius'), cfg.radius);
-          gl.uniform1f(gl.getUniformLocation(this.progDenoise, 'uSigmaScale'), cfg.sigmaScale);
-          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fboDenoise);
+        gl.viewport(0, 0, curW, curH);
+        gl.useProgram(this.progDenoise);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, currentTex);
+        gl.uniform1i(gl.getUniformLocation(this.progDenoise, 'uTex'), 0);
+        gl.uniform2f(gl.getUniformLocation(this.progDenoise, 'uTexelSize'), 1 / curW, 1 / curH);
+        gl.uniform1f(gl.getUniformLocation(this.progDenoise, 'uDenoise'), params.denoise);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-          currentTex = texDenoise;
-        }
+        currentTex = texDenoise;
       }
 
       // Pass 2: 2-Iteration Sobel Edge-Gated Richardson-Lucy Optical Deconvolution

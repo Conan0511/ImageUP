@@ -39,9 +39,9 @@ export const INSTANT_MODES: InstantModeDef[] = [
     tagline: 'Natural unblur, denoise, lighting & 2× HD clarity',
     badge: 'Citrus Style',
     accent: '#fb923c',
-    denoise: 0.36,
-    unblur: 0.66,
-    clarity: 0.28,
+    denoise: 0.14,
+    unblur: 0.78,
+    clarity: 0.34,
     defaultScale: 2,
     buildTone: (a) => {
       if (!a) return { ...DEFAULT_SETTINGS, contrast: 12, vibrance: 14 };
@@ -183,10 +183,10 @@ export function buildGPUParams(
       tone,
     };
   }
-  // Automatically scale up denoise when real grain is detected so flat skies/skin come out silky clean
+  // Adaptive NLM denoise: stays gentle on clean sharp photos, ramps smoothly only where real grain exists
   const adaptiveDenoise = Math.min(
     1,
-    Math.max(mode.denoise, detectedNoise * 0.95) * strength + extraDenoise / 100
+    Math.max(mode.denoise, 0.12 + detectedNoise * 0.82) * strength + extraDenoise / 100
   );
   return {
     scale,

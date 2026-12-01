@@ -261,11 +261,11 @@ export const App: React.FC = () => {
         const neural = await runNeuralWebGL2x(denoised.canvas);
 
         if (neural) {
-          // Step 3: Optional extra 2x FSR for 4x Ultra + Edge-Gated RCAS & Auto Tone
+          // Step 3: Optional extra 2x FSR for 4x Ultra + Edge-Gated RCAS & Fine Micro-Clarity
           const post = runInstantGPUEnhance(neural.canvas, {
             scale: effectiveScale === 4 ? 2 : 1,
             denoise: 0,
-            unblur: fullParams.unblur * 0.72,
+            unblur: fullParams.unblur * 0.92,
             clarity: fullParams.clarity,
             strength: 1,
             tone,
