@@ -178,8 +178,6 @@ a:focus-visible,
   height: 60px;
   margin: 0 auto;
   padding: 0 28px;
-  border-left: 1px solid var(--rail);
-  border-right: 1px solid var(--rail);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -300,36 +298,33 @@ a:focus-visible,
   color: var(--ink-primary);
 }
 
-/* ===== Architectural Split Studio Landing ===== */
+/* ===== Unified Studio Landing ===== */
 .bento-landing {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   display: flex;
   justify-content: center;
-  padding: 0;
+  padding: 24px 28px 36px;
 }
 
 .studio-frame {
   width: 100%;
-  max-width: 1220px;
+  max-width: 1180px;
   min-height: 100%;
-  border-left: 1px solid var(--rail);
-  border-right: 1px solid var(--rail);
   display: flex;
   flex-direction: column;
+  justify-content: center;
 }
 
 .bento-grid {
-  flex: 1;
   display: grid;
   grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
-  align-items: stretch;
+  gap: 56px;
+  align-items: center;
 }
 
 .bento-left {
-  padding: 44px 44px;
-  border-right: 1px solid var(--rail);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -337,8 +332,6 @@ a:focus-visible,
 }
 
 .bento-right {
-  padding: 44px 44px;
-  background-color: var(--bg-mat);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -651,11 +644,6 @@ a:focus-visible,
   flex: 1;
   min-height: 0;
   width: 100%;
-  max-width: 1220px;
-  margin: 0 auto;
-  border-left: 1px solid var(--rail);
-  border-right: 1px solid var(--rail);
-  background-color: var(--bg-workspace);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1571,29 +1559,20 @@ dialog.settings-dialog::backdrop {
 /* ===== Responsive ===== */
 @media (max-width: 960px) {
   .topbar-inner {
-    border-left: none;
-    border-right: none;
     padding: 0 20px;
   }
 
-  .studio-frame,
-  .minimal-workspace {
-    border-left: none;
-    border-right: none;
+  .bento-landing {
+    padding: 24px 20px 36px;
+  }
+
+  .studio-frame {
+    justify-content: flex-start;
   }
 
   .bento-grid {
     grid-template-columns: 1fr;
-  }
-
-  .bento-left {
-    padding: 28px 20px;
-    border-right: none;
-    border-bottom: 1px solid var(--rail);
-  }
-
-  .bento-right {
-    padding: 24px 20px;
+    gap: 32px;
   }
 
   .drop-row {
