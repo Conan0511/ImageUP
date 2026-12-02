@@ -210,26 +210,6 @@ export const DropZone: React.FC<DropZoneProps> = ({
             <HeroShowcase />
           </div>
         </div>
-
-        {/* Bottom Architectural Technical Spec Rail (Greptile / Heron AI style) */}
-        <footer className="studio-spec-rail" aria-label="Engine specifications">
-          <div className="spec-cell">
-            <span className="spec-key">DENOISE</span>
-            <span className="spec-val">3×3 Patch NLM (YCbCr)</span>
-          </div>
-          <div className="spec-cell">
-            <span className="spec-key">UPSCALER</span>
-            <span className="spec-val">2× / 4× WebGL2 Neural CNN</span>
-          </div>
-          <div className="spec-cell">
-            <span className="spec-key">COLOR LOCK</span>
-            <span className="spec-val">StableSR 5-Level Wavelet</span>
-          </div>
-          <div className="spec-cell">
-            <span className="spec-key">PRIVACY</span>
-            <span className="spec-val">Runs locally in browser</span>
-          </div>
-        </footer>
       </div>
     </main>
   );

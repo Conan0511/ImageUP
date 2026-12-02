@@ -1,16 +1,65 @@
+/* ===== Default Theme: Dark Architectural Studio ===== */
 :root {
+  color-scheme: dark;
+  --bg-canvas: #0a0b0f;
+  --bg-topbar: rgba(11, 12, 17, 0.72);
+  --bg-mat: rgba(255, 255, 255, 0.025);
+  --bg-workspace: rgba(10, 11, 16, 0.42);
+  --bg-dock: rgba(11, 12, 17, 0.78);
+  --bg-surface: rgba(21, 23, 30, 0.88);
+  --bg-surface-solid: #15171e;
+  --bg-elevated: #1c1f29;
+  --bg-hover: #252936;
+  --rail: rgba(255, 255, 255, 0.09);
+  --border-subtle: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.2);
+  --ink-primary: #f4f3ef;
+  --ink-secondary: #b0b3be;
+  --ink-muted: #9094a2;
+  --btn-solid-bg: #f4f3ef;
+  --btn-solid-ink: #111216;
+  --accent: #e05336;
+  --accent-hover: #eb6144;
+  --accent-tint: rgba(224, 83, 54, 0.14);
+  --accent-border: rgba(240, 123, 98, 0.48);
+  --success: #4ade80;
+  --success-bg: rgba(34, 197, 94, 0.14);
+  --success-border: rgba(74, 222, 128, 0.35);
+  --danger: #fca5a5;
+  --danger-bg: rgba(220, 53, 69, 0.16);
+  --danger-border: rgba(252, 165, 165, 0.38);
+  --shadow-mat: 0 20px 54px rgba(0, 0, 0, 0.5);
+  --shadow-card: 0 6px 24px rgba(0, 0, 0, 0.26);
+  --backdrop-dim: rgba(5, 6, 10, 0.68);
+  --grad-a: rgba(224, 88, 48, 0.25);
+  --grad-b: rgba(46, 108, 196, 0.26);
+  --grad-c: rgba(36, 146, 152, 0.18);
+  --font-display: 'Space Grotesk', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  accent-color: var(--accent);
+}
+
+/* ===== Optional Light Theme: Daylight Architectural Studio ===== */
+:root[data-theme='light'] {
   color-scheme: light;
   --bg-canvas: #f3f2ee;
-  --bg-mat: #ebe9e2;
-  --bg-surface: #ffffff;
+  --bg-topbar: rgba(243, 242, 238, 0.78);
+  --bg-mat: rgba(20, 20, 22, 0.032);
+  --bg-workspace: rgba(235, 233, 226, 0.56);
+  --bg-dock: rgba(243, 242, 238, 0.84);
+  --bg-surface: rgba(255, 255, 255, 0.92);
+  --bg-surface-solid: #ffffff;
   --bg-elevated: #f7f6f2;
   --bg-hover: #eae8e0;
-  --rail: #dfddd6;
-  --border-subtle: #e2e0d9;
-  --border-strong: #c9c6bc;
+  --rail: rgba(20, 20, 22, 0.1);
+  --border-subtle: rgba(20, 20, 22, 0.11);
+  --border-strong: rgba(20, 20, 22, 0.22);
   --ink-primary: #141416;
-  --ink-secondary: #575652;
-  --ink-muted: #65635e;
+  --ink-secondary: #52514d;
+  --ink-muted: #62605b;
+  --btn-solid-bg: #141416;
+  --btn-solid-ink: #ffffff;
   --accent: #c93b1b;
   --accent-hover: #b33216;
   --accent-tint: #fdf2ef;
@@ -21,9 +70,12 @@
   --danger: #b42318;
   --danger-bg: #fef3f2;
   --danger-border: #f5c2bd;
-  --font-display: 'Space Grotesk', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --shadow-mat: 0 12px 34px rgba(20, 20, 22, 0.09);
+  --shadow-card: 0 2px 12px rgba(20, 20, 22, 0.04);
+  --backdrop-dim: rgba(20, 20, 22, 0.38);
+  --grad-a: rgba(232, 116, 68, 0.2);
+  --grad-b: rgba(96, 152, 224, 0.19);
+  --grad-c: rgba(224, 178, 108, 0.18);
   accent-color: var(--ink-primary);
 }
 
@@ -46,7 +98,7 @@ body,
 }
 
 ::selection {
-  background-color: var(--ink-primary);
+  background-color: var(--accent);
   color: #ffffff;
 }
 
@@ -72,8 +124,21 @@ a:focus-visible,
   white-space: nowrap;
 }
 
-/* ===== Daylight Architectural Studio Shell ===== */
+/* ===== Studio Shell + Moving Ambient Gradient Background ===== */
+@keyframes studioGradientDrift {
+  0% {
+    transform: translate3d(-4%, -3%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(5%, 4%, 0) scale(1.07);
+  }
+  100% {
+    transform: translate3d(-2%, 5%, 0) scale(1.03);
+  }
+}
+
 .minimal-app {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100dvh;
@@ -81,10 +146,29 @@ a:focus-visible,
   background-color: var(--bg-canvas);
 }
 
-/* ===== Crisp Framed Top Bar (Butter + Greptile + Inspora) ===== */
+.minimal-app::before {
+  content: '';
+  position: fixed;
+  inset: -18%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 46% 42% at 22% 24%, var(--grad-a), transparent 72%),
+    radial-gradient(ellipse 48% 44% at 78% 28%, var(--grad-b), transparent 72%),
+    radial-gradient(ellipse 52% 46% at 52% 82%, var(--grad-c), transparent 74%);
+  animation: studioGradientDrift 18s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.minimal-app > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* ===== Crisp Framed Top Bar ===== */
 .minimal-topbar {
   flex-shrink: 0;
-  background-color: var(--bg-canvas);
+  background-color: var(--bg-topbar);
   border-bottom: 1px solid var(--rail);
 }
 
@@ -123,8 +207,8 @@ a:focus-visible,
   width: 30px;
   height: 30px;
   border-radius: 8px;
-  background-color: var(--ink-primary);
-  color: #ffffff;
+  background-color: var(--btn-solid-bg);
+  color: var(--btn-solid-ink);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -234,7 +318,6 @@ a:focus-visible,
   border-right: 1px solid var(--rail);
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
 }
 
 .bento-grid {
@@ -245,7 +328,7 @@ a:focus-visible,
 }
 
 .bento-left {
-  padding: 40px 44px;
+  padding: 44px 44px;
   border-right: 1px solid var(--rail);
   display: flex;
   flex-direction: column;
@@ -254,7 +337,7 @@ a:focus-visible,
 }
 
 .bento-right {
-  padding: 40px 44px;
+  padding: 44px 44px;
   background-color: var(--bg-mat);
   display: flex;
   flex-direction: column;
@@ -294,7 +377,7 @@ a:focus-visible,
   color: var(--ink-secondary);
 }
 
-/* Single vs Batch Mode Switch (Wispr Flow + Butter pill geometry) */
+/* Single vs Batch Mode Switch */
 .mode-switch {
   display: inline-flex;
   padding: 3px;
@@ -326,25 +409,23 @@ a:focus-visible,
 }
 
 .mode-switch-btn.active {
-  background-color: var(--ink-primary);
-  color: #ffffff;
+  background-color: var(--btn-solid-bg);
+  color: var(--btn-solid-ink);
 }
 
-/* Studio Paper Dropzone Card */
+/* Dropzone Card */
 .hero-dropzone {
   width: 100%;
   padding: 18px 20px;
   border-radius: 14px;
   background-color: var(--bg-surface);
   border: 1.5px dashed var(--border-strong);
-  box-shadow: 0 2px 10px rgba(20, 20, 22, 0.03);
+  box-shadow: var(--shadow-card);
   transition: background-color 150ms ease, border-color 150ms ease;
 }
 
-.hero-dropzone:hover,
-.hero-dropzone.drag-over {
+.hero-dropzone:hover {
   border-color: var(--ink-primary);
-  background-color: #ffffff;
 }
 
 .hero-dropzone.drag-over {
@@ -399,27 +480,28 @@ a:focus-visible,
   color: var(--ink-primary);
 }
 
-/* Solid Obsidian CTA Pill (Butter + Inspora signature) */
+/* High-Contrast Primary CTA Pill */
 .hero-upload-btn {
   flex-shrink: 0;
   height: 44px;
   padding: 0 20px;
   border-radius: 999px;
-  border: 1px solid var(--ink-primary);
-  background-color: var(--ink-primary);
-  color: #ffffff;
+  border: 1px solid var(--btn-solid-bg);
+  background-color: var(--btn-solid-bg);
+  color: var(--btn-solid-ink);
   font-size: 13.5px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
   gap: 7px;
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, transform 100ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 100ms ease;
 }
 
 .hero-upload-btn:hover {
   background-color: var(--accent);
   border-color: var(--accent);
+  color: #ffffff;
 }
 
 .hero-upload-btn:active {
@@ -470,7 +552,7 @@ a:focus-visible,
 
 .try-thumb-btn:hover {
   border-color: var(--ink-primary);
-  background-color: #ffffff;
+  background-color: var(--bg-elevated);
 }
 
 .try-thumb-btn img {
@@ -502,6 +584,7 @@ a:focus-visible,
 
 .try-batch-btn:hover {
   border-color: var(--ink-primary);
+  background-color: var(--bg-elevated);
 }
 
 .try-batch-stack {
@@ -514,7 +597,7 @@ a:focus-visible,
   height: 28px;
   border-radius: 6px;
   object-fit: cover;
-  border: 2px solid var(--bg-surface);
+  border: 2px solid var(--bg-surface-solid);
   margin-left: -7px;
 }
 
@@ -535,7 +618,7 @@ a:focus-visible,
   border-radius: 14px;
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  box-shadow: 0 8px 28px rgba(20, 20, 22, 0.06);
+  box-shadow: var(--shadow-mat);
 }
 
 .showcase-frame {
@@ -563,42 +646,7 @@ a:focus-visible,
   color: var(--ink-muted);
 }
 
-/* ===== Bottom Architectural Technical Spec Rail ===== */
-.studio-spec-rail {
-  flex-shrink: 0;
-  border-top: 1px solid var(--rail);
-  background-color: var(--bg-canvas);
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.spec-cell {
-  padding: 14px 20px;
-  border-right: 1px solid var(--rail);
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.spec-cell:last-child {
-  border-right: none;
-}
-
-.spec-key {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 500;
-  letter-spacing: 0.09em;
-  color: var(--ink-muted);
-}
-
-.spec-val {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--ink-primary);
-}
-
-/* ===== Museum Lightbox Photo Workspace ===== */
+/* ===== Studio Lightbox Photo Workspace ===== */
 .minimal-workspace {
   flex: 1;
   min-height: 0;
@@ -607,7 +655,7 @@ a:focus-visible,
   margin: 0 auto;
   border-left: 1px solid var(--rail);
   border-right: 1px solid var(--rail);
-  background-color: var(--bg-mat);
+  background-color: var(--bg-workspace);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -631,7 +679,7 @@ a:focus-visible,
   overflow: hidden;
   background-color: #141416;
   border: 1px solid var(--border-strong);
-  box-shadow: 0 16px 48px rgba(20, 20, 22, 0.14);
+  box-shadow: var(--shadow-mat);
   user-select: none;
   touch-action: none;
 }
@@ -676,13 +724,13 @@ a:focus-visible,
   width: 36px;
   height: 36px;
   border-radius: 999px;
-  background-color: var(--ink-primary);
+  background-color: #141416;
   border: 2px solid #ffffff;
   color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
   transition: background-color 140ms ease;
 }
 
@@ -760,7 +808,7 @@ a:focus-visible,
 .scan-overlay {
   position: absolute;
   inset: 0;
-  background-color: rgba(20, 20, 22, 0.36);
+  background-color: rgba(14, 15, 20, 0.42);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -798,12 +846,12 @@ a:focus-visible,
   z-index: 2;
   padding: 9px 18px;
   border-radius: 999px;
-  background-color: var(--bg-surface);
+  background-color: var(--bg-surface-solid);
   border: 1px solid var(--border-strong);
   font-size: 13px;
   font-weight: 600;
   color: var(--ink-primary);
-  box-shadow: 0 8px 24px rgba(20, 20, 22, 0.18);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
 }
 
 /* ===== Crisp Studio Bottom Action Dock ===== */
@@ -811,7 +859,7 @@ a:focus-visible,
   flex-shrink: 0;
   width: 100%;
   padding: 12px 20px 18px;
-  background-color: var(--bg-canvas);
+  background-color: var(--bg-dock);
   border-top: 1px solid var(--rail);
   display: flex;
   flex-direction: column;
@@ -839,9 +887,9 @@ a:focus-visible,
   height: 46px;
   padding: 0 28px;
   border-radius: 999px;
-  border: 1px solid var(--ink-primary);
-  background-color: var(--ink-primary);
-  color: #ffffff;
+  border: 1px solid var(--btn-solid-bg);
+  background-color: var(--btn-solid-bg);
+  color: var(--btn-solid-ink);
   font-size: 14px;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -850,12 +898,13 @@ a:focus-visible,
   justify-content: center;
   gap: 8px;
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, transform 100ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 100ms ease;
 }
 
 .btn-hero-enhance:hover:not(:disabled) {
   background-color: var(--accent);
   border-color: var(--accent);
+  color: #ffffff;
 }
 
 .btn-hero-enhance:active:not(:disabled) {
@@ -991,21 +1040,21 @@ a:focus-visible,
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
 }
 
 .tile-badge-done {
-  background-color: var(--success);
+  background-color: #16a34a;
   color: #ffffff;
 }
 
 .tile-badge-busy {
-  background-color: var(--ink-primary);
+  background-color: #141416;
   color: #ffffff;
 }
 
 .tile-badge-err {
-  background-color: var(--danger);
+  background-color: #dc2626;
   color: #ffffff;
 }
 
@@ -1017,7 +1066,7 @@ a:focus-visible,
   height: 18px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-surface-solid);
   color: var(--ink-primary);
   display: flex;
   align-items: center;
@@ -1033,8 +1082,8 @@ a:focus-visible,
 }
 
 .tile-remove-btn:hover {
-  background-color: var(--danger);
-  border-color: var(--danger);
+  background-color: #dc2626;
+  border-color: #dc2626;
   color: #ffffff;
 }
 
@@ -1066,7 +1115,7 @@ a:focus-visible,
   cursor: not-allowed;
 }
 
-/* ===== Native Dialog Settings Sheet (Inspora Right-Drawer Inspiration) ===== */
+/* ===== Native Dialog Settings Sheet ===== */
 dialog.settings-dialog {
   margin: 0 0 0 auto;
   padding: 0;
@@ -1085,17 +1134,17 @@ dialog.settings-dialog:not([open]) {
 }
 
 dialog.settings-dialog::backdrop {
-  background-color: rgba(20, 20, 22, 0.38);
+  background-color: var(--backdrop-dim);
 }
 
 .drawer-panel {
   width: 100%;
   height: 100%;
-  background-color: var(--bg-surface);
+  background-color: var(--bg-surface-solid);
   border-left: 1px solid var(--rail);
   display: flex;
   flex-direction: column;
-  box-shadow: -16px 0 40px rgba(20, 20, 22, 0.1);
+  box-shadow: -16px 0 44px rgba(0, 0, 0, 0.28);
 }
 
 .drawer-header {
@@ -1236,8 +1285,8 @@ dialog.settings-dialog::backdrop {
 }
 
 .seg-btn.active {
-  background-color: var(--ink-primary);
-  color: #ffffff;
+  background-color: var(--btn-solid-bg);
+  color: var(--btn-solid-ink);
 }
 
 .provider-pills {
@@ -1268,8 +1317,8 @@ dialog.settings-dialog::backdrop {
 }
 
 .provider-pill.active {
-  background-color: var(--ink-primary);
-  color: #ffffff;
+  background-color: var(--btn-solid-bg);
+  color: var(--btn-solid-ink);
 }
 
 .key-form {
@@ -1290,7 +1339,7 @@ dialog.settings-dialog::backdrop {
   padding: 0 10px;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-canvas);
   color: var(--ink-primary);
   font-family: var(--font-mono);
   font-size: 12px;
@@ -1305,16 +1354,17 @@ dialog.settings-dialog::backdrop {
   padding: 0 16px;
   border-radius: 8px;
   border: none;
-  background-color: var(--ink-primary);
-  color: #ffffff;
+  background-color: var(--btn-solid-bg);
+  color: var(--btn-solid-ink);
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 140ms ease;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 .key-save-btn:hover {
   background-color: var(--accent);
+  color: #ffffff;
 }
 
 .key-links {
@@ -1369,7 +1419,7 @@ dialog.settings-dialog::backdrop {
 
 .drawer-model-btn.active {
   border-color: var(--ink-primary);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-surface-solid);
 }
 
 .drawer-model-top {
@@ -1458,9 +1508,9 @@ dialog.settings-dialog::backdrop {
 }
 
 .drawer-chip.active {
-  border-color: var(--ink-primary);
-  background-color: var(--ink-primary);
-  color: #ffffff;
+  border-color: var(--btn-solid-bg);
+  background-color: var(--btn-solid-bg);
+  color: var(--btn-solid-ink);
 }
 
 .drawer-two-col {
@@ -1474,7 +1524,7 @@ dialog.settings-dialog::backdrop {
   position: fixed;
   inset: 0;
   z-index: 90;
-  background-color: rgba(243, 242, 238, 0.88);
+  background-color: var(--backdrop-dim);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1485,7 +1535,7 @@ dialog.settings-dialog::backdrop {
   padding: 36px 52px;
   border-radius: 16px;
   border: 2px dashed var(--accent);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-surface-solid);
   color: var(--ink-primary);
   display: flex;
   flex-direction: column;
@@ -1494,7 +1544,7 @@ dialog.settings-dialog::backdrop {
   font-family: var(--font-display);
   font-size: 17px;
   font-weight: 600;
-  box-shadow: 0 12px 36px rgba(20, 20, 22, 0.1);
+  box-shadow: var(--shadow-mat);
 }
 
 @keyframes spin {
@@ -1562,18 +1612,6 @@ dialog.settings-dialog::backdrop {
 
   .desktop-paste-hint {
     display: none;
-  }
-
-  .studio-spec-rail {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .spec-cell {
-    border-bottom: 1px solid var(--rail);
-  }
-
-  .spec-cell:nth-child(2n) {
-    border-right: none;
   }
 }
 

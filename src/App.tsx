@@ -11,9 +11,11 @@ import {
   FolderArchive,
   ImagePlus,
   Loader2,
+  Moon,
   Plus,
   RotateCw,
   Settings,
+  Sun,
   X,
 } from 'lucide-react';
 import { DropZone, UploadMode } from './components/DropZone';
@@ -120,9 +122,26 @@ function canvasToBlob(canvas: HTMLCanvasElement, format: ExportFormat): Promise<
 }
 
 export const App: React.FC = () => {
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      const saved = localStorage.getItem('imageup-theme');
+      return saved === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
   const [uploadMode, setUploadMode] = useState<UploadMode>('single');
   const [jobs, setJobs] = useState<PhotoJob[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem('imageup-theme', theme);
+    } catch {
+      // Ignore storage errors in restricted environments
+    }
+  }, [theme]);
 
   // Enhance execution state
   const [isEnhancing, setIsEnhancing] = useState(false);
@@ -678,6 +697,21 @@ export const App: React.FC = () => {
                 </button>
               </>
             )}
+
+            <button
+              type="button"
+              className="topbar-gear-btn"
+              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-pressed={theme === 'light'}
+            >
+              {theme === 'dark' ? (
+                <Sun size={16} aria-hidden="true" />
+              ) : (
+                <Moon size={16} aria-hidden="true" />
+              )}
+            </button>
 
             <button
               type="button"
