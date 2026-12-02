@@ -35,7 +35,10 @@ import {
   InstantModeId,
 } from './engine/gpu/instantModes';
 import { runNeuralWebGL2x } from './engine/gpu/neuralWebGLSR';
-import { runInstantGPUEnhance } from './engine/gpu/webglEnhancer';
+import {
+  applyWaveletColorFix,
+  runInstantGPUEnhance,
+} from './engine/gpu/webglEnhancer';
 import { SamplePhoto } from './engine/sampleImages';
 import { DEFAULT_SETTINGS, ExportFormat } from './engine/types';
 
@@ -321,8 +324,10 @@ export const App: React.FC = () => {
           backgroundEnhance: true,
           signal,
         });
+        // Lock Cloud Pro AI output brightness & color back to original photo via StableSR Wavelet Color Fix
+        const colorLocked = applyWaveletColorFix(res.canvas, sourceCanvas, 1.0);
         return {
-          canvas: res.canvas,
+          canvas: colorLocked,
           meta: `${res.width}×${res.height} · ${res.modelName.replace(/ \(.*\)/, '')} · ${(res.durationMs / 1000).toFixed(1)}s`,
         };
       }
@@ -368,6 +373,8 @@ export const App: React.FC = () => {
             clarity: fullParams.clarity,
             strength: 1,
             tone,
+            preserveBrightness: modeDef.preserveBrightness,
+            colorReference: sourceCanvas,
           });
           finalCanvas = post.canvas;
           engineTag = 'Neural CNN';

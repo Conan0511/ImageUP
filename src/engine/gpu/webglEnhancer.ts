@@ -13,6 +13,14 @@ export interface GPUEnhanceParams {
   strength: number;
   /** Color & tone grading settings (from smart auto-analyze or manual) */
   tone: EnhancementSettings;
+  /**
+   * When true, runs a 5-level à-trous Wavelet Color & Luminance Reconstruction pass
+   * (StableSR / SUPIR / SeedVR2 `wavelet_color_fix`) so enhanced high-frequency details
+   * are fused onto the original photo's exact low-frequency brightness and color field.
+   */
+  preserveBrightness?: boolean;
+  /** Optional original reference canvas for Wavelet Brightness/Color Lock (defaults to source) */
+  colorReference?: HTMLCanvasElement;
 }
 
 export interface GPUEnhanceResult {
@@ -514,6 +522,60 @@ void main() {
 }
 `;
 
+/**
+ * Pass 5a: À-Trous Wavelet Gaussian Blur (3x3 dilated kernel, radius = 1, 2, 4, 8, 16).
+ * Direct WebGL2 GPU port of `wavelet_blur` from StableSR (`pkuliyi2015/sd-webui-stablesr`,
+ * `srmodule/colorfix.py`), widely used in SUPIR, SeedVR2, InvSR, PURE, and SeeSR.
+ */
+const WAVELET_BLUR_FRAG = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform vec2 uTexelSize;
+uniform float uRadius;
+in vec2 vUv;
+out vec4 fragColor;
+
+void main() {
+  vec2 r = uTexelSize * uRadius;
+  vec4 c  = texture(uTex, vUv) * 0.25;
+  vec4 n  = texture(uTex, vUv + vec2( 0.0, -r.y)) * 0.125;
+  vec4 s  = texture(uTex, vUv + vec2( 0.0,  r.y)) * 0.125;
+  vec4 w  = texture(uTex, vUv + vec2(-r.x,  0.0)) * 0.125;
+  vec4 e  = texture(uTex, vUv + vec2( r.x,  0.0)) * 0.125;
+  vec4 nw = texture(uTex, vUv + vec2(-r.x, -r.y)) * 0.0625;
+  vec4 ne = texture(uTex, vUv + vec2( r.x, -r.y)) * 0.0625;
+  vec4 sw = texture(uTex, vUv + vec2(-r.x,  r.y)) * 0.0625;
+  vec4 se = texture(uTex, vUv + vec2( r.x,  r.y)) * 0.0625;
+  fragColor = c + n + s + w + e + nw + ne + sw + se;
+}
+`;
+
+/**
+ * Pass 5b: Wavelet Reconstruction (`wavelet_reconstruction` from StableSR `colorfix.py`).
+ * Combines high-frequency denoised & sharpened detail from the enhanced image
+ * (`enhanced - lowFreq(enhanced)`) with the exact low-frequency brightness and color
+ * distribution of the original photo (`lowFreq(reference)`), locking global & local
+ * brightness to the original with zero haloing or grain re-injection.
+ */
+const WAVELET_RECONSTRUCT_FRAG = `#version 300 es
+precision highp float;
+uniform sampler2D uEnhanced;
+uniform sampler2D uEnhancedLow;
+uniform sampler2D uRefLow;
+uniform float uMix;
+in vec2 vUv;
+out vec4 fragColor;
+
+void main() {
+  vec4 enh = texture(uEnhanced, vUv);
+  vec3 enhLow = texture(uEnhancedLow, vUv).rgb;
+  vec3 refLow = texture(uRefLow, vUv).rgb;
+  vec3 highFreq = enh.rgb - enhLow;
+  vec3 reconstructed = clamp(highFreq + refLow, 0.0, 1.0);
+  fragColor = vec4(mix(enh.rgb, reconstructed, uMix), enh.a);
+}
+`;
+
 class WebGL2PhotoEngine {
   private canvas: HTMLCanvasElement;
   private gl: WebGL2RenderingContext;
@@ -521,6 +583,8 @@ class WebGL2PhotoEngine {
   private progDeconv: WebGLProgram;
   private progEasu: WebGLProgram;
   private progRcas: WebGLProgram;
+  private progWaveletBlur: WebGLProgram;
+  private progWaveletReconstruct: WebGLProgram;
   private vao: WebGLVertexArrayObject;
 
   constructor() {
@@ -539,6 +603,8 @@ class WebGL2PhotoEngine {
     this.progDeconv = this.createProgram(VERT_SRC, RL_DECONVOLVE_FRAG);
     this.progEasu = this.createProgram(VERT_SRC, EASU_FRAG);
     this.progRcas = this.createProgram(VERT_SRC, RCAS_AND_TONE_FRAG);
+    this.progWaveletBlur = this.createProgram(VERT_SRC, WAVELET_BLUR_FRAG);
+    this.progWaveletReconstruct = this.createProgram(VERT_SRC, WAVELET_RECONSTRUCT_FRAG);
     const vao = gl.createVertexArray();
     if (!vao) throw new Error('Failed to create VAO');
     this.vao = vao;
@@ -599,6 +665,109 @@ class WebGL2PhotoEngine {
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
     return fbo;
+  }
+
+  /**
+   * Computes the 5-level à-trous wavelet low-frequency residual (radii 1, 2, 4, 8, 16)
+   * matching StableSR's `wavelet_decomposition(image, levels=5)`.
+   */
+  private runWaveletLowPass(
+    inputTex: WebGLTexture,
+    width: number,
+    height: number,
+    textures: WebGLTexture[],
+    fbos: WebGLFramebuffer[],
+    levels = 5
+  ): WebGLTexture {
+    const gl = this.gl;
+    const pingTex = this.createTexture(width, height);
+    const pongTex = this.createTexture(width, height);
+    const pingFbo = this.createFBO(pingTex);
+    const pongFbo = this.createFBO(pongTex);
+    textures.push(pingTex, pongTex);
+    fbos.push(pingFbo, pongFbo);
+
+    gl.useProgram(this.progWaveletBlur);
+    gl.viewport(0, 0, width, height);
+    const uTex = gl.getUniformLocation(this.progWaveletBlur, 'uTex');
+    const uTexelSize = gl.getUniformLocation(this.progWaveletBlur, 'uTexelSize');
+    const uRadius = gl.getUniformLocation(this.progWaveletBlur, 'uRadius');
+    gl.uniform1i(uTex, 0);
+    gl.uniform2f(uTexelSize, 1 / width, 1 / height);
+
+    let readTex = inputTex;
+    let outTex = pingTex;
+    for (let i = 0; i < levels; i++) {
+      const writeToPing = i % 2 === 0;
+      const targetFbo = writeToPing ? pingFbo : pongFbo;
+      outTex = writeToPing ? pingTex : pongTex;
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, readTex);
+      gl.uniform1f(uRadius, 1 << i); // 1, 2, 4, 8, 16
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      readTex = outTex;
+    }
+
+    return outTex;
+  }
+
+  /**
+   * Standalone StableSR 5-level Wavelet Color & Brightness Fix (for Cloud AI or external outputs).
+   */
+  waveletColorFix(
+    enhanced: HTMLCanvasElement,
+    reference: HTMLCanvasElement,
+    mixAmount = 1.0
+  ): HTMLCanvasElement {
+    const gl = this.gl;
+    const w = enhanced.width;
+    const h = enhanced.height;
+    const textures: WebGLTexture[] = [];
+    const fbos: WebGLFramebuffer[] = [];
+
+    try {
+      const texEnh = this.createTexture(w, h, enhanced);
+      const texRef = this.createTexture(reference.width, reference.height, reference);
+      textures.push(texEnh, texRef);
+      gl.bindVertexArray(this.vao);
+
+      const enhLow = this.runWaveletLowPass(texEnh, w, h, textures, fbos, 5);
+      const refLow = this.runWaveletLowPass(texRef, w, h, textures, fbos, 5);
+
+      this.canvas.width = w;
+      this.canvas.height = h;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, w, h);
+      gl.useProgram(this.progWaveletReconstruct);
+
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, texEnh);
+      gl.uniform1i(gl.getUniformLocation(this.progWaveletReconstruct, 'uEnhanced'), 0);
+
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, enhLow);
+      gl.uniform1i(gl.getUniformLocation(this.progWaveletReconstruct, 'uEnhancedLow'), 1);
+
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, refLow);
+      gl.uniform1i(gl.getUniformLocation(this.progWaveletReconstruct, 'uRefLow'), 2);
+
+      gl.uniform1f(gl.getUniformLocation(this.progWaveletReconstruct, 'uMix'), mixAmount);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.finish();
+
+      const out = document.createElement('canvas');
+      out.width = w;
+      out.height = h;
+      out.getContext('2d')!.drawImage(this.canvas, 0, 0);
+      return out;
+    } finally {
+      for (const fbo of fbos) gl.deleteFramebuffer(fbo);
+      for (const tex of textures) gl.deleteTexture(tex);
+    }
   }
 
   process(source: HTMLCanvasElement, params: GPUEnhanceParams): HTMLCanvasElement {
@@ -697,10 +866,23 @@ class WebGL2PhotoEngine {
         curH = nextH;
       }
 
-      // Pass 4: Edge-Gated AMD RCAS + Wide Retinex Local Contrast + Natural Tone
-      this.canvas.width = curW;
-      this.canvas.height = curH;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      // Pass 4: Edge-Gated AMD RCAS + Dual-Scale Local Contrast + Optional Tone
+      const useWaveletLock = Boolean(params.preserveBrightness);
+      let texPost: WebGLTexture | null = null;
+      let fboPost: WebGLFramebuffer | null = null;
+
+      if (useWaveletLock) {
+        texPost = this.createTexture(curW, curH);
+        fboPost = this.createFBO(texPost);
+        textures.push(texPost);
+        fbos.push(fboPost);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fboPost);
+      } else {
+        this.canvas.width = curW;
+        this.canvas.height = curH;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
+
       gl.viewport(0, 0, curW, curH);
       gl.useProgram(this.progRcas);
       gl.activeTexture(gl.TEXTURE0);
@@ -728,6 +910,45 @@ class WebGL2PhotoEngine {
       gl.uniform1f(u('uStrength'), params.strength);
 
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      // Pass 5: StableSR 5-Level À-Trous Wavelet Brightness & Color Reconstruction
+      // Preserves 100% of restored high-frequency sharpness while locking brightness & color to original
+      if (useWaveletLock && texPost) {
+        let texRef = texSrc;
+        if (params.colorReference && params.colorReference !== source) {
+          texRef = this.createTexture(
+            params.colorReference.width,
+            params.colorReference.height,
+            params.colorReference
+          );
+          textures.push(texRef);
+        }
+
+        const enhLow = this.runWaveletLowPass(texPost, curW, curH, textures, fbos, 5);
+        const refLow = this.runWaveletLowPass(texRef, curW, curH, textures, fbos, 5);
+
+        this.canvas.width = curW;
+        this.canvas.height = curH;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, curW, curH);
+        gl.useProgram(this.progWaveletReconstruct);
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, texPost);
+        gl.uniform1i(gl.getUniformLocation(this.progWaveletReconstruct, 'uEnhanced'), 0);
+
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, enhLow);
+        gl.uniform1i(gl.getUniformLocation(this.progWaveletReconstruct, 'uEnhancedLow'), 1);
+
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, refLow);
+        gl.uniform1i(gl.getUniformLocation(this.progWaveletReconstruct, 'uRefLow'), 2);
+
+        gl.uniform1f(gl.getUniformLocation(this.progWaveletReconstruct, 'uMix'), 1.0);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+
       gl.finish();
 
       const out = document.createElement('canvas');
@@ -792,4 +1013,19 @@ export function runInstantGPUEnhance(
     durationMs: Math.max(1, Math.round(performance.now() - t0)),
     backend: 'cpu-fast',
   };
+}
+
+/**
+ * Applies StableSR's 5-level à-trous Wavelet Color & Luminance Reconstruction on WebGL2 GPU
+ * to lock any enhanced canvas's brightness and color back to its original reference photo.
+ */
+export function applyWaveletColorFix(
+  enhanced: HTMLCanvasElement,
+  reference: HTMLCanvasElement,
+  mixAmount = 1.0
+): HTMLCanvasElement {
+  if (isWebGL2Available() && sharedEngine) {
+    return sharedEngine.waveletColorFix(enhanced, reference, mixAmount);
+  }
+  return enhanced;
 }

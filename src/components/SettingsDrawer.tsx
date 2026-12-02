@@ -158,7 +158,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               {enginePref === 'auto'
                 ? isCloudReady
                   ? 'Uses Cloud Pro AI automatically when connected.'
-                  : 'Runs locally with 3×3 NLM denoise and WebGL2 Neural CNN. Add a key below for Cloud Pro AI.'
+                  : 'Runs locally with 3×3 NLM denoise, WebGL2 Neural CNN, and StableSR Wavelet brightness lock. Add a key below for Cloud Pro AI.'
                 : enginePref === 'local'
                   ? 'Always runs locally on your GPU with no uploads.'
                   : 'Always uses Replicate or fal.ai for Topaz, Crystal, SeedVR2, or CodeFormer.'}

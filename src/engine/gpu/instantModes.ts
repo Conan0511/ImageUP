@@ -24,6 +24,8 @@ export interface InstantModeDef {
   unblur: number;
   clarity: number;
   defaultScale: 1 | 2 | 4;
+  /** Lock original photo brightness & color via 5-level StableSR Wavelet Color Fix */
+  preserveBrightness: boolean;
   /** Builds adaptive tone settings using the image's own AutoEnhanceAnalysis */
   buildTone: (analysis: AutoEnhanceAnalysis | null) => EnhancementSettings;
 }
@@ -36,82 +38,51 @@ export const INSTANT_MODES: InstantModeDef[] = [
   {
     id: 'citrus-hd',
     name: '1-Tap HD',
-    tagline: 'Natural unblur, denoise, lighting & 2× HD clarity',
-    badge: 'Citrus Style',
+    tagline: 'True-brightness denoise, unblur & 2×/4× HD clarity',
+    badge: 'True Tone',
     accent: '#fb923c',
     denoise: 0.14,
-    unblur: 0.78,
-    clarity: 0.34,
+    unblur: 0.80,
+    clarity: 0.30,
     defaultScale: 2,
-    buildTone: (a) => {
-      if (!a) return { ...DEFAULT_SETTINGS, contrast: 12, vibrance: 14 };
-      // Natural, balanced enhancement — never over-filtered
-      return {
-        ...DEFAULT_SETTINGS,
-        exposure: clamp(a.settings.exposure * 0.85, -24, 30),
-        contrast: clamp(a.settings.contrast * 0.85 + 4, 0, 26),
-        highlights: clamp(a.settings.highlights * 0.9, -36, 0),
-        shadows: clamp(a.settings.shadows * 0.9, 0, 38),
-        whites: clamp(a.settings.whites * 0.85, 0, 28),
-        blacks: clamp(a.settings.blacks * 0.8, -24, 0),
-        temperature: clamp(a.settings.temperature * 0.75, -18, 18),
-        tint: clamp(a.settings.tint * 0.7, -10, 10),
-        vibrance: clamp(a.settings.vibrance * 0.85 + 4, 6, 28),
-      };
-    },
+    preserveBrightness: true,
+    buildTone: () => ({ ...DEFAULT_SETTINGS }),
   },
   {
     id: 'unblur-crisp',
     name: 'Unblur & Crisp',
-    tagline: 'Recovers soft focus, edges & compressed details',
+    tagline: 'Recovers soft focus & fine detail without changing exposure',
     badge: 'Sharpest',
     accent: '#22d3ee',
-    denoise: 0.24,
-    unblur: 0.92,
-    clarity: 0.42,
+    denoise: 0.22,
+    unblur: 0.94,
+    clarity: 0.38,
     defaultScale: 2,
-    buildTone: (a) => ({
-      ...DEFAULT_SETTINGS,
-      exposure: a ? clamp(a.settings.exposure * 0.7, -20, 24) : 4,
-      contrast: a ? clamp(a.settings.contrast + 8, 10, 32) : 18,
-      highlights: a ? clamp(a.settings.highlights, -30, 0) : -10,
-      shadows: a ? clamp(a.settings.shadows * 0.8, 0, 28) : 10,
-      whites: 10,
-      blacks: -10,
-      vibrance: a ? clamp(a.settings.vibrance * 0.7 + 4, 4, 22) : 12,
-    }),
+    preserveBrightness: true,
+    buildTone: () => ({ ...DEFAULT_SETTINGS }),
   },
   {
     id: 'portrait-natural',
     name: 'Portrait Natural',
-    tagline: 'Clean skin, crisp eyes & flattering warm light',
+    tagline: 'Clean skin grain & crisp eyes while keeping original lighting',
     accent: '#f472b6',
     denoise: 0.52,
-    unblur: 0.44,
+    unblur: 0.46,
     clarity: 0.14,
     defaultScale: 2,
-    buildTone: (a) => ({
-      ...DEFAULT_SETTINGS,
-      exposure: a ? clamp(a.settings.exposure * 0.75 + 6, -12, 28) : 8,
-      contrast: 8,
-      highlights: -18,
-      shadows: a ? clamp(a.settings.shadows + 14, 16, 42) : 22,
-      temperature: a ? clamp(a.settings.temperature * 0.5 + 8, -6, 18) : 8,
-      tint: 3,
-      vibrance: 14,
-      saturation: -3,
-      vignette: 10,
-    }),
+    preserveBrightness: true,
+    buildTone: () => ({ ...DEFAULT_SETTINGS }),
   },
   {
     id: 'lowlight-clean',
-    name: 'Low-Light Clean',
-    tagline: 'Strips heavy night grain & lifts dark shadows',
+    name: 'Low-Light Lift',
+    tagline: 'Strips heavy night grain & deliberately lifts dark shadows',
     accent: '#a78bfa',
     denoise: 0.78,
     unblur: 0.46,
     clarity: 0.22,
     defaultScale: 2,
+    preserveBrightness: false,
     buildTone: (a) => ({
       ...DEFAULT_SETTINGS,
       exposure: a ? clamp(a.settings.exposure + 18, 12, 42) : 28,
@@ -133,6 +104,7 @@ export const INSTANT_MODES: InstantModeDef[] = [
     unblur: 0.70,
     clarity: 0.38,
     defaultScale: 2,
+    preserveBrightness: false,
     buildTone: (a) => ({
       ...DEFAULT_SETTINGS,
       exposure: a ? clamp(a.settings.exposure * 0.8 + 4, -14, 24) : 6,
@@ -155,6 +127,7 @@ export const INSTANT_MODES: InstantModeDef[] = [
     unblur: 0,
     clarity: 0,
     defaultScale: 1,
+    preserveBrightness: false,
     buildTone: () => ({ ...DEFAULT_SETTINGS }),
   },
 ];
@@ -195,6 +168,7 @@ export function buildGPUParams(
     clarity: Math.min(1, mode.clarity * strength + extraClarity / 100),
     strength,
     tone,
+    preserveBrightness: mode.preserveBrightness,
   };
 }
 
