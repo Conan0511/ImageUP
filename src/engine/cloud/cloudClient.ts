@@ -209,6 +209,11 @@ export async function runCloudReminiEnhance(params: {
   };
 
   if (!res.ok || !data.imageDataUri) {
+    if (res.status === 404 || res.status === 405) {
+      throw new Error(
+        'Cloud Pro AI needs the ImageUP server (npm run dev). This hosted version runs the local GPU engine only — set Engine to Auto or Local GPU in Settings.'
+      );
+    }
     throw new Error(data.error || `Cloud enhancement failed (HTTP ${res.status}).`);
   }
 

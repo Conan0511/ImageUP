@@ -30,10 +30,10 @@ async function ensureWeights(): Promise<{ name: NetworkName; weights: unknown } 
 
   if (WebSRWebGL.supportsNetwork('websr/cnn-m', scratchGl)) {
     chosen = 'websr/cnn-m';
-    weightUrl = '/weights/cnn-m.bin';
+    weightUrl = `${import.meta.env.BASE_URL}weights/cnn-m.bin`;
   } else if (WebSRWebGL.supportsNetwork('websr/cnn-s', scratchGl)) {
     chosen = 'websr/cnn-s';
-    weightUrl = '/weights/cnn-s.bin';
+    weightUrl = `${import.meta.env.BASE_URL}weights/cnn-s.bin`;
   }
 
   if (!chosen) {
