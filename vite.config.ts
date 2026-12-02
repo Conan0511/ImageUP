@@ -33,6 +33,9 @@ export default defineConfig({
   // GitHub Pages serves the site from https://conan0511.github.io/ImageUP/
   base: process.env.GITHUB_PAGES === 'true' ? '/ImageUP/' : '/',
   plugins: [react(), cloudGpuApiPlugin()],
+  optimizeDeps: {
+    exclude: ['onnxruntime-web'],
+  },
   build: {
     rollupOptions: {
       output: {

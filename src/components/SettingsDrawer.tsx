@@ -11,7 +11,7 @@ import {
 import { INSTANT_MODES, InstantModeId } from '../engine/gpu/instantModes';
 import { ExportFormat } from '../engine/types';
 
-export type EnginePreference = 'auto' | 'cloud' | 'local';
+export type EnginePreference = 'auto' | 'ai' | 'local' | 'cloud';
 
 interface SettingsDrawerProps {
   open: boolean;
@@ -131,11 +131,11 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             <div className="segmented-control" role="group" aria-label="Enhancement engine">
               <button
                 type="button"
-                aria-pressed={enginePref === 'auto'}
-                className={`seg-btn ${enginePref === 'auto' ? 'active' : ''}`}
+                aria-pressed={enginePref === 'auto' || enginePref === 'ai'}
+                className={`seg-btn ${enginePref === 'auto' || enginePref === 'ai' ? 'active' : ''}`}
                 onClick={() => onEnginePrefChange('auto')}
               >
-                Auto
+                AI Face + HD
               </button>
               <button
                 type="button"
@@ -143,7 +143,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 className={`seg-btn ${enginePref === 'local' ? 'active' : ''}`}
                 onClick={() => onEnginePrefChange('local')}
               >
-                Local GPU
+                Fast WebGL2
               </button>
               <button
                 type="button"
@@ -151,16 +151,16 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 className={`seg-btn ${enginePref === 'cloud' ? 'active' : ''}`}
                 onClick={() => onEnginePrefChange('cloud')}
               >
-                Cloud AI
+                Cloud Pro AI
               </button>
             </div>
             <p className="drawer-help">
-              {enginePref === 'auto'
+              {enginePref === 'auto' || enginePref === 'ai'
                 ? isCloudReady
-                  ? 'Uses Cloud Pro AI automatically when connected.'
-                  : 'Runs locally with 3×3 NLM denoise, WebGL2 Neural CNN, and StableSR Wavelet brightness lock. Add a key below for Cloud Pro AI.'
+                  ? 'Uses Cloud Pro AI when connected, or in-browser GFPGAN v1.4 + Real-ESRGAN v3.'
+                  : 'Runs Real-ESRGAN v3 + GFPGAN v1.4 Face AI + StableSR Wavelet brightness lock directly in your browser (models cached once).'
                 : enginePref === 'local'
-                  ? 'Always runs locally on your GPU with no uploads.'
+                  ? 'Instant sub-second WebGL2 GPU denoise + Neural CNN without downloading large face models.'
                   : 'Always uses Replicate or fal.ai for Topaz, Crystal, SeedVR2, or CodeFormer.'}
             </p>
           </section>

@@ -21,6 +21,7 @@ import {
 import { DropZone, UploadMode } from './components/DropZone';
 import { MinimalStage } from './components/MinimalStage';
 import { EnginePreference, SettingsDrawer } from './components/SettingsDrawer';
+import { runBrowserCitrusRestore } from './engine/ai/browserFaceRestore';
 import { analyzeAutoEnhance } from './engine/autoEnhance';
 import {
   CloudModelPreset,
@@ -326,11 +327,12 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('paste', onPaste);
   }, [handleFilesSelected, jobs.length, isBatchSession, uploadMode]);
 
-  // Enhance a single photo (Cloud Pro AI OR Local 3x3 Patch NLM + WebSR Neural CNN)
+  // Enhance a single photo (Cloud Pro AI OR Browser GFPGAN v1.4 + Real-ESRGAN v3 OR Fast WebGL2)
   const enhanceSingleCanvas = useCallback(
     async (
       sourceCanvas: HTMLCanvasElement,
-      signal: AbortSignal
+      signal: AbortSignal,
+      onProgress?: (msg: string) => void
     ): Promise<{ canvas: HTMLCanvasElement; meta: string }> => {
       if (willUseCloud) {
         const res = await runCloudReminiEnhance({
@@ -351,9 +353,37 @@ export const App: React.FC = () => {
         };
       }
 
+      const modeDef = getInstantMode(localMode);
+      const useBrowserAI = enginePref === 'auto' || enginePref === 'ai';
+
+      // Default Citrus-grade Browser AI: Real-ESRGAN General v3 + YuNet + GFPGAN v1.4 Face Restore + Wavelet Lock
+      if (useBrowserAI) {
+        try {
+          const aiRes = await runBrowserCitrusRestore(sourceCanvas, {
+            upscale,
+            fidelity,
+            faceRestore: true,
+            preserveBrightness: modeDef.preserveBrightness,
+            signal,
+            onStatus: onProgress,
+          });
+          const faceTag =
+            aiRes.facesRestored > 0
+              ? `GFPGAN v1.4 (${aiRes.facesRestored} ${aiRes.facesRestored === 1 ? 'face' : 'faces'}) + Real-ESRGAN`
+              : 'Real-ESRGAN v3';
+          return {
+            canvas: aiRes.canvas,
+            meta: `${aiRes.width}×${aiRes.height} HD · ${faceTag} · ${(aiRes.durationMs / 1000).toFixed(1)}s`,
+          };
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') throw err;
+          console.warn('[ImageUP] Browser AI unavailable, falling back to Fast WebGL2:', err);
+          onProgress?.('Falling back to Fast WebGL2…');
+        }
+      }
+
       const t0 = performance.now();
       const analysis = analyzeCanvasFast(sourceCanvas);
-      const modeDef = getInstantMode(localMode);
       const tone = modeDef.buildTone(analysis);
       const effectiveScale: 1 | 2 | 4 =
         Math.max(sourceCanvas.width, sourceCanvas.height) > 2200 ? 1 : upscale;
@@ -410,7 +440,7 @@ export const App: React.FC = () => {
         meta: `${finalCanvas.width}×${finalCanvas.height} HD · ${engineTag} · ${elapsed}ms`,
       };
     },
-    [willUseCloud, provider, cloudModel, fidelity, upscale, localMode]
+    [willUseCloud, enginePref, provider, cloudModel, fidelity, upscale, localMode]
   );
 
   // 1-Click Enhance (handles BOTH Single Photo & Batch Photos!)
@@ -466,9 +496,12 @@ export const App: React.FC = () => {
 
           try {
             const tStart = performance.now();
+            const prefix =
+              targets.length > 1 ? `Photo ${i + 1}/${targets.length} · ` : '';
             const result = await enhanceSingleCanvas(
               job.sourceCanvas,
-              controller.signal
+              controller.signal,
+              (msg) => setEnhanceStatus(`${prefix}${msg}`)
             );
 
             // Brief smooth scan beat on single local photos so reveal feels crisp
@@ -668,7 +701,11 @@ export const App: React.FC = () => {
                 <Cpu size={13} aria-hidden="true" />
               )}
               <span>
-                {willUseCloud && hasCloudKey ? 'Cloud Pro AI' : 'Local WebGL2'}
+                {willUseCloud && hasCloudKey
+                  ? 'Cloud Pro AI'
+                  : enginePref === 'local'
+                    ? 'Fast WebGL2'
+                    : 'GFPGAN + ESRGAN'}
               </span>
             </button>
 
