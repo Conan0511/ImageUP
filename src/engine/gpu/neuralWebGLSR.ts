@@ -11,6 +11,10 @@ let cachedWeights: unknown = null;
 let supportChecked = false;
 let isSupported = false;
 
+let sharedCanvas: HTMLCanvasElement | null = null;
+let sharedGl: WebGL2RenderingContext | null = null;
+let sharedWebSR: WebSRWebGL | null = null;
+
 async function ensureWeights(): Promise<{ name: NetworkName; weights: unknown } | null> {
   if (cachedNetwork && cachedWeights) {
     return { name: cachedNetwork, weights: cachedWeights };
@@ -55,10 +59,45 @@ async function ensureWeights(): Promise<{ name: NetworkName; weights: unknown } 
   }
 }
 
+function getOrCreateRunner(
+  name: NetworkName,
+  weights: unknown,
+  width: number,
+  height: number
+): { canvas: HTMLCanvasElement; websr: WebSRWebGL } | null {
+  if (sharedWebSR && sharedCanvas && sharedGl && !sharedGl.isContextLost()) {
+    return { canvas: sharedCanvas, websr: sharedWebSR };
+  }
+
+  // Context lost or first run — create a persistent WebGL2 context & WebSR runner
+  sharedCanvas = document.createElement('canvas');
+  sharedCanvas.width = width * 2;
+  sharedCanvas.height = height * 2;
+
+  const gl = WebSRWebGL.initWebGL(sharedCanvas);
+  if (!gl) {
+    sharedCanvas = null;
+    sharedGl = null;
+    sharedWebSR = null;
+    return null;
+  }
+
+  sharedGl = gl;
+  sharedWebSR = new WebSRWebGL({
+    canvas: sharedCanvas,
+    gl,
+    network_name: name,
+    weights,
+    resolution: { width, height },
+  });
+
+  return { canvas: sharedCanvas, websr: sharedWebSR };
+}
+
 /**
  * Runs real pre-trained 2x CNN super-resolution directly on the WebGL2 GPU
- * using @websr/webgl (sb2702/websr-webgl + Anime4K/WebSR trained weights).
- * Returns null gracefully if the device lacks WebGL2 float render targets.
+ * using @websr/webgl (reusing the WebGL2 context/shaders across photos and blitting
+ * directly via GPU drawImage instead of synchronous readPixels + CPU row flip).
  */
 export async function runNeuralWebGL2x(
   sourceCanvas: HTMLCanvasElement
@@ -67,42 +106,27 @@ export async function runNeuralWebGL2x(
   if (!loaded) return null;
 
   const t0 = performance.now();
-  const glCanvas = document.createElement('canvas');
-  glCanvas.width = sourceCanvas.width * 2;
-  glCanvas.height = sourceCanvas.height * 2;
-
-  const gl = WebSRWebGL.initWebGL(glCanvas);
-  if (!gl) return null;
-
-  const websr = new WebSRWebGL({
-    canvas: glCanvas,
-    gl,
-    network_name: loaded.name,
-    weights: loaded.weights,
-    resolution: { width: sourceCanvas.width, height: sourceCanvas.height },
-  });
+  const runner = getOrCreateRunner(
+    loaded.name,
+    loaded.weights,
+    sourceCanvas.width,
+    sourceCanvas.height
+  );
+  if (!runner) return null;
 
   const bitmap = await createImageBitmap(sourceCanvas);
   try {
-    await websr.render(bitmap);
-    const outW = glCanvas.width;
-    const outH = glCanvas.height;
-    const rawBottomUp = websr.readPixels();
+    await runner.websr.render(bitmap);
+    const outW = runner.canvas.width;
+    const outH = runner.canvas.height;
 
-    // Flip bottom-up WebGL readPixels into standard top-down 2D Canvas ImageData
-    const topDown = new Uint8ClampedArray(outW * outH * 4);
-    const rowBytes = outW * 4;
-    for (let y = 0; y < outH; y++) {
-      const srcOffset = (outH - 1 - y) * rowBytes;
-      const dstOffset = y * rowBytes;
-      topDown.set(rawBottomUp.subarray(srcOffset, srcOffset + rowBytes), dstOffset);
-    }
-
+    // Direct GPU-to-2D canvas blit (preserveDrawingBuffer: true in WebSRWebGL.initWebGL).
+    // Avoids synchronous gl.readPixels() GPU->CPU stall + CPU row-flip + putImageData().
     const outCanvas = document.createElement('canvas');
     outCanvas.width = outW;
     outCanvas.height = outH;
     const ctx = outCanvas.getContext('2d')!;
-    ctx.putImageData(new ImageData(topDown, outW, outH), 0, 0);
+    ctx.drawImage(runner.canvas, 0, 0);
 
     return {
       canvas: outCanvas,
@@ -111,9 +135,13 @@ export async function runNeuralWebGL2x(
     };
   } catch (err) {
     console.warn('[ImageUP] WebSR neural pass fell back to FSR:', err);
+    // Reset runner in case GL state became invalid
+    await sharedWebSR?.destroy().catch(() => {});
+    sharedWebSR = null;
+    sharedGl = null;
+    sharedCanvas = null;
     return null;
   } finally {
     bitmap.close();
-    await websr.destroy();
   }
 }

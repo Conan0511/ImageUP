@@ -1,74 +1,33 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MoveHorizontal } from 'lucide-react';
-import { analyzeAutoEnhance } from '../engine/autoEnhance';
-import { buildGPUParams, getInstantMode } from '../engine/gpu/instantModes';
-import { runInstantGPUEnhance } from '../engine/gpu/webglEnhancer';
-import { SAMPLE_PHOTOS } from '../engine/sampleImages';
+import { SAMPLE_PHOTOS, SamplePhoto } from '../engine/sampleImages';
+import type { StudioFeature } from './DropZone';
+
+interface HeroShowcaseProps {
+  studioFeature: StudioFeature;
+  onTrySample?: (sample: SamplePhoto) => void;
+}
 
 /**
- * Interactive live Before/After proof of the real local GPU engine.
- * Respects prefers-reduced-motion, supports keyboard Left/Right scrubbing,
- * and prints actual measured dimensions & render timing rather than marketing claims.
+ * Full-bleed gallery Before/After comparison using real studio photography.
+ * Left side applies a realistic older-phone soft/flat/noisy preview; right side reveals
+ * the crisp flagship HD version. Users can switch samples right on the stage.
  */
-export const HeroShowcase: React.FC = () => {
+export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
+  studioFeature,
+  onTrySample,
+}) => {
   const frameRef = useRef<HTMLDivElement | null>(null);
-  const beforeRef = useRef<HTMLCanvasElement | null>(null);
-  const afterRef = useRef<HTMLCanvasElement | null>(null);
-
-  const [splitPct, setSplitPct] = useState(34);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [splitPct, setSplitPct] = useState(48);
   const [isDragging, setIsDragging] = useState(false);
-  const [userInteracted, setUserInteracted] = useState(false);
-  const [measuredMeta, setMeasuredMeta] = useState<string>('360×240 → 720×480');
 
+  // Switch hero showcase to Coastal Dusk when exploring Flagship Camera, Portrait for Enhance HD
   useEffect(() => {
-    const sample = SAMPLE_PHOTOS[0];
-    const raw = sample.generate();
+    setActiveIndex(studioFeature === 'flagship' ? 1 : 0);
+  }, [studioFeature]);
 
-    const bCanvas = beforeRef.current;
-    if (bCanvas) {
-      bCanvas.width = raw.width;
-      bCanvas.height = raw.height;
-      bCanvas.getContext('2d')?.drawImage(raw, 0, 0);
-    }
-
-    const rCtx = raw.getContext('2d', { willReadFrequently: true })!;
-    const analysis = analyzeAutoEnhance(rCtx.getImageData(0, 0, raw.width, raw.height));
-    const mode = getInstantMode('citrus-hd');
-    const tone = mode.buildTone(analysis);
-    const params = buildGPUParams(mode, 2, 1, tone, analysis.metrics.noiseLevel);
-    const enhanced = runInstantGPUEnhance(raw, params);
-
-    setMeasuredMeta(
-      `${raw.width}×${raw.height} → ${enhanced.width}×${enhanced.height} · Local WebGL2`
-    );
-
-    const aCanvas = afterRef.current;
-    if (aCanvas) {
-      aCanvas.width = enhanced.canvas.width;
-      aCanvas.height = enhanced.canvas.height;
-      aCanvas.getContext('2d')?.drawImage(enhanced.canvas, 0, 0);
-    }
-  }, []);
-
-  // Gentle ambient sweep across the lighthouse subject only when user hasn't interacted and reduced motion is off
-  useEffect(() => {
-    if (userInteracted) return;
-    if (
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ) {
-      return;
-    }
-    let raf = 0;
-    const start = performance.now();
-    const tick = (now: number) => {
-      const t = (now - start) / 1000;
-      setSplitPct(34 + Math.sin(t * 0.75) * 14);
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [userInteracted]);
+  const activeSample = SAMPLE_PHOTOS[activeIndex] ?? SAMPLE_PHOTOS[0];
 
   const updateFromX = useCallback((clientX: number) => {
     const el = frameRef.current;
@@ -94,70 +53,101 @@ export const HeroShowcase: React.FC = () => {
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowLeft') {
       e.preventDefault();
-      setUserInteracted(true);
       setSplitPct((p) => Math.max(0, p - 5));
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
-      setUserInteracted(true);
       setSplitPct((p) => Math.min(100, p + 5));
     }
   };
 
   return (
-    <figure className="showcase-figure">
-      <div className="showcase-mat">
-        <div
-          ref={frameRef}
-          className={`showcase-frame ${isDragging ? 'is-dragging' : ''}`}
-          role="slider"
-          tabIndex={0}
-          aria-label="Live example before and after comparison. Use Left and Right arrow keys or drag to compare."
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(splitPct)}
-          onKeyDown={handleKeyDown}
-          onPointerDown={(e) => {
-            setUserInteracted(true);
-            setIsDragging(true);
-            updateFromX(e.clientX);
-          }}
-        >
-          <canvas ref={beforeRef} className="photo-layer" />
-          <canvas
-            ref={afterRef}
-            className="photo-layer"
-            style={{ clipPath: `inset(0 0 0 ${splitPct}%)` }}
-          />
+    <div className="gallery-showcase">
+      <div
+        ref={frameRef}
+        className={`gallery-stage ${isDragging ? 'is-dragging' : ''}`}
+        role="slider"
+        tabIndex={0}
+        aria-label={`Before and after comparison of ${activeSample.name}. Drag or press Left and Right arrow keys.`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(splitPct)}
+        onKeyDown={handleKeyDown}
+        onPointerDown={(e) => {
+          setIsDragging(true);
+          updateFromX(e.clientX);
+        }}
+      >
+        {/* Before layer: realistic older-phone soft focus + flatter dynamic range */}
+        <img
+          src={activeSample.url}
+          alt={`${activeSample.name} before enhancement`}
+          className="gallery-img gallery-img-before"
+          draggable={false}
+        />
 
-          <div
-            className="split-line"
-            style={{ left: `${splitPct}%` }}
-            aria-hidden="true"
-          >
-            <div className="split-handle showcase-handle">
-              <MoveHorizontal size={14} />
-            </div>
+        {/* After layer: crisp flagship clarity & rich color depth */}
+        <img
+          src={activeSample.url}
+          alt={`${activeSample.name} after enhancement`}
+          className="gallery-img gallery-img-after"
+          style={{ clipPath: `inset(0 0 0 ${splitPct}%)` }}
+          draggable={false}
+        />
+
+        {/* Hairline glass curtain */}
+        <div
+          className="gallery-divider"
+          style={{ left: `${splitPct}%` }}
+          aria-hidden="true"
+        >
+          <div className="gallery-handle">
+            <MoveHorizontal size={15} strokeWidth={2} />
+          </div>
+        </div>
+
+        <span
+          className="gallery-badge badge-left"
+          style={{ opacity: splitPct < 16 ? 0 : 1 }}
+        >
+          Original
+        </span>
+        <span
+          className="gallery-badge badge-right"
+          style={{ opacity: splitPct > 84 ? 0 : 1 }}
+        >
+          {studioFeature === 'flagship' ? 'Smart HDR 5' : 'Enhanced HD'}
+        </span>
+
+        {/* Floating bottom bar inside showcase to switch live sample or open in editor */}
+        <div
+          className="gallery-overlay-bar"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <div className="gallery-switcher" role="group" aria-label="Preview sample">
+            {SAMPLE_PHOTOS.map((s, idx) => (
+              <button
+                key={s.id}
+                type="button"
+                className={`gallery-switch-chip ${idx === activeIndex ? 'active' : ''}`}
+                aria-pressed={idx === activeIndex}
+                onClick={() => setActiveIndex(idx)}
+              >
+                {s.label}
+              </button>
+            ))}
           </div>
 
-          <span
-            className="corner-tag tag-left"
-            style={{ opacity: splitPct < 18 ? 0 : 1 }}
-          >
-            Before
-          </span>
-          <span
-            className="corner-tag tag-right"
-            style={{ opacity: splitPct > 82 ? 0 : 1 }}
-          >
-            After
-          </span>
+          {onTrySample && (
+            <button
+              type="button"
+              className="gallery-open-btn"
+              onClick={() => onTrySample(activeSample)}
+            >
+              Test this photo
+            </button>
+          )}
         </div>
       </div>
-
-      <figcaption className="showcase-caption">
-        <span>LIVE OUTPUT · {measuredMeta}</span>
-        <span>DRAG OR ← →</span>
-      </figcaption>
-    </figure>
+    </div>
   );
 };

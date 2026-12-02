@@ -29,12 +29,26 @@ function cloudGpuApiPlugin(): Plugin {
   };
 }
 
+const isolationHeaders = {
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Embedder-Policy': 'credentialless',
+};
+
 export default defineConfig({
   // GitHub Pages serves the site from https://conan0511.github.io/ImageUP/
   base: process.env.GITHUB_PAGES === 'true' ? '/ImageUP/' : '/',
   plugins: [react(), cloudGpuApiPlugin()],
+  server: {
+    headers: isolationHeaders,
+  },
+  preview: {
+    headers: isolationHeaders,
+  },
   optimizeDeps: {
     exclude: ['onnxruntime-web'],
+  },
+  worker: {
+    format: 'es',
   },
   build: {
     rollupOptions: {
