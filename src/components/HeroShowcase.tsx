@@ -105,56 +105,58 @@ export const HeroShowcase: React.FC = () => {
 
   return (
     <figure className="showcase-figure">
-      <div
-        ref={frameRef}
-        className={`showcase-frame ${isDragging ? 'is-dragging' : ''}`}
-        role="slider"
-        tabIndex={0}
-        aria-label="Live example before and after comparison. Use Left and Right arrow keys or drag to compare."
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(splitPct)}
-        onKeyDown={handleKeyDown}
-        onPointerDown={(e) => {
-          setUserInteracted(true);
-          setIsDragging(true);
-          updateFromX(e.clientX);
-        }}
-      >
-        <canvas ref={beforeRef} className="photo-layer" />
-        <canvas
-          ref={afterRef}
-          className="photo-layer"
-          style={{ clipPath: `inset(0 0 0 ${splitPct}%)` }}
-        />
-
+      <div className="showcase-mat">
         <div
-          className="split-line"
-          style={{ left: `${splitPct}%` }}
-          aria-hidden="true"
+          ref={frameRef}
+          className={`showcase-frame ${isDragging ? 'is-dragging' : ''}`}
+          role="slider"
+          tabIndex={0}
+          aria-label="Live example before and after comparison. Use Left and Right arrow keys or drag to compare."
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(splitPct)}
+          onKeyDown={handleKeyDown}
+          onPointerDown={(e) => {
+            setUserInteracted(true);
+            setIsDragging(true);
+            updateFromX(e.clientX);
+          }}
         >
-          <div className="split-handle showcase-handle">
-            <MoveHorizontal size={14} />
-          </div>
-        </div>
+          <canvas ref={beforeRef} className="photo-layer" />
+          <canvas
+            ref={afterRef}
+            className="photo-layer"
+            style={{ clipPath: `inset(0 0 0 ${splitPct}%)` }}
+          />
 
-        <span
-          className="corner-tag tag-left"
-          style={{ opacity: splitPct < 18 ? 0 : 1 }}
-        >
-          Before
-        </span>
-        <span
-          className="corner-tag tag-right"
-          style={{ opacity: splitPct > 82 ? 0 : 1 }}
-        >
-          After
-        </span>
+          <div
+            className="split-line"
+            style={{ left: `${splitPct}%` }}
+            aria-hidden="true"
+          >
+            <div className="split-handle showcase-handle">
+              <MoveHorizontal size={14} />
+            </div>
+          </div>
+
+          <span
+            className="corner-tag tag-left"
+            style={{ opacity: splitPct < 18 ? 0 : 1 }}
+          >
+            Before
+          </span>
+          <span
+            className="corner-tag tag-right"
+            style={{ opacity: splitPct > 82 ? 0 : 1 }}
+          >
+            After
+          </span>
+        </div>
       </div>
 
       <figcaption className="showcase-caption">
-        <span>Live output · {measuredMeta}</span>
-        <span>Drag or use arrow keys</span>
+        <span>LIVE OUTPUT · {measuredMeta}</span>
+        <span>DRAG OR ← →</span>
       </figcaption>
     </figure>
   );
