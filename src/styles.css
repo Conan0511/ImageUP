@@ -168,8 +168,7 @@ a:focus-visible,
 /* ===== Crisp Framed Top Bar ===== */
 .minimal-topbar {
   flex-shrink: 0;
-  background-color: var(--bg-topbar);
-  border-bottom: 1px solid var(--rail);
+  background-color: transparent;
 }
 
 .topbar-inner {
